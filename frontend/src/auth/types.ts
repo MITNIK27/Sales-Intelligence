@@ -50,6 +50,7 @@ export const ACTIONS = {
   documentsDelete: "documents.delete",
   bulkJobs: "bulk.jobs",
   bulkDismiss: "bulk.dismiss",
+  systemView: "system.view",
 } as const;
 
 export const ROLE_LABEL: Record<UserRole, string> = {

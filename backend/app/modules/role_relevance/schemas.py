@@ -47,6 +47,23 @@ class RoleCategoryOut(BaseModel):
     updated_at: datetime
 
 
+class RoleCategoryHistoryItem(BaseModel):
+    id: uuid.UUID
+    created_at: datetime
+    action: str
+    summary: str
+    user_name: str
+    # A deleted category can be put back from its history entry.
+    can_restore: bool
+
+
+class RoleCategoryHistoryList(BaseModel):
+    items: list[RoleCategoryHistoryItem]
+    total: int
+    limit: int
+    offset: int
+
+
 class RoleCategoryList(BaseModel):
     items: list[RoleCategoryOut]
     total: int

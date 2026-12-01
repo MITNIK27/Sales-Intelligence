@@ -80,6 +80,21 @@ def format_gemini_error(exc: genai_errors.APIError) -> str:
     return f"Gemini request failed ({exc.code} {exc.status}): {exc.message}"
 
 
+# How long one Gemini request may take before it is given up (milliseconds). The library's own
+# default is no limit at all, so a connection that goes silent would hold a job forever.
+_REQUEST_TIMEOUT_MS = 90_000
+
+
+def _new_client(api_key: str) -> genai.Client:
+    """The API version is fixed, not left to the library's default: newer releases default to v1,
+    where the rolling `-latest` model names (our default) do not exist, so every call gets a 404.
+    Every request also has a time limit."""
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(api_version="v1beta", timeout=_REQUEST_TIMEOUT_MS),
+    )
+
+
 async def _generate_metered(client: genai.Client, **kwargs: Any) -> types.GenerateContentResponse:
     """One attempt, recorded in the usage log: tokens when it succeeded, an error row when it did
     not. Every retry is its own attempt, so retries show up in the counts."""
@@ -208,7 +223,7 @@ async def generate_structured[T: BaseModel](
     unless it was cut off at the output cap, where asking again would only cut it off again.
     Every failure is raised as `GeminiClientError`; callers that report another error type
     translate it."""
-    client = genai.Client(api_key=api_key)
+    client = _new_client(api_key)
     config_args: dict[str, Any] = {
         "response_mime_type": "application/json",
         "response_schema": schema,
@@ -268,7 +283,7 @@ async def describe_image(
     is plain text (a description, a Markdown table or a page transcription), not a schema.
 
     A reply that was cut off at the output cap is an error, not a quietly shortened answer."""
-    client = genai.Client(api_key=api_key)
+    client = _new_client(api_key)
     config_args: dict[str, Any] = {"max_output_tokens": max_output_tokens}
     if temperature is not None:
         config_args["temperature"] = temperature
@@ -333,7 +348,7 @@ async def embed_texts(
     `generate_structured`. Passages are embedded as documents and a search question as a query: the
     model places the two kinds so that a question lands near the passages that answer it. One
     attempt is recorded per request in the usage log, retries included."""
-    client = genai.Client(api_key=api_key)
+    client = _new_client(api_key)
     config = types.EmbedContentConfig(
         task_type="RETRIEVAL_DOCUMENT" if task == "document" else "RETRIEVAL_QUERY",
         output_dimensionality=dimensions,

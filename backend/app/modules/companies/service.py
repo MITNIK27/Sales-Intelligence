@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -89,6 +90,32 @@ def split_company_input(raw: str) -> tuple[str | None, str | None]:
     return value, None
 
 
+async def _find_existing(
+    session: AsyncSession,
+    organization_id: uuid.UUID,
+    normalized_domain: str | None,
+    normalized_name: str | None,
+) -> Company | None:
+    """The company this domain (or, with no domain, this name) already belongs to."""
+    if normalized_domain:
+        stmt = select(Company).where(
+            Company.organization_id == organization_id,
+            func.lower(Company.domain) == normalized_domain,
+        )
+        return (await session.execute(stmt)).scalar_one_or_none()
+    if normalized_name:
+        # Only fall back to a name match when this row has no domain to key off of —
+        # matching by name while a domain is present risks merging unrelated companies
+        # that happen to share a display name.
+        stmt = select(Company).where(
+            Company.organization_id == organization_id,
+            Company.domain.is_(None),
+            func.lower(Company.name) == normalized_name,
+        )
+        return (await session.execute(stmt)).scalar_one_or_none()
+    return None
+
+
 async def get_or_create_company(
     session: AsyncSession,
     organization_id: uuid.UUID,
@@ -104,23 +131,7 @@ async def get_or_create_company(
     normalized_domain = normalize_domain(domain)
     normalized_name = normalize_name(name)
 
-    existing: Company | None = None
-    if normalized_domain:
-        stmt = select(Company).where(
-            Company.organization_id == organization_id,
-            func.lower(Company.domain) == normalized_domain,
-        )
-        existing = (await session.execute(stmt)).scalar_one_or_none()
-    elif normalized_name:
-        # Only fall back to a name match when this row has no domain to key off of —
-        # matching by name while a domain is present risks merging unrelated companies
-        # that happen to share a display name.
-        stmt = select(Company).where(
-            Company.organization_id == organization_id,
-            Company.domain.is_(None),
-            func.lower(Company.name) == normalized_name,
-        )
-        existing = (await session.execute(stmt)).scalar_one_or_none()
+    existing = await _find_existing(session, organization_id, normalized_domain, normalized_name)
 
     if existing is not None:
         # Fill in blanks from this row rather than creating a duplicate.
@@ -141,8 +152,18 @@ async def get_or_create_company(
         employee_count_range=employee_count_range,
         source_ingestion_run_id=source_ingestion_run_id,
     )
-    session.add(company)
-    await session.flush()
+    try:
+        # In a savepoint: if another job created the same company a moment ago, only this insert is
+        # undone, and the company that won is used. (The database refuses a second row for one
+        # domain; with one job at a time that could not happen, with several it can.)
+        async with session.begin_nested():
+            session.add(company)
+            await session.flush()
+    except IntegrityError:
+        winner = await _find_existing(session, organization_id, normalized_domain, normalized_name)
+        if winner is None:
+            raise
+        return winner, False
     return company, True
 
 

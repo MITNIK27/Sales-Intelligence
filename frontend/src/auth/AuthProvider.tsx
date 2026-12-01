@@ -28,6 +28,7 @@ import {
   markIdleSignedOut,
   wasIdleSignedOut,
 } from "@/auth/idle";
+import { ATTEMPT_TIMEOUT_MS, checkAccess } from "@/auth/connect";
 import type { Me } from "@/auth/types";
 
 // Where the person stands. "granted" is the only phase in which the app itself is shown.
@@ -88,24 +89,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [state.phase]);
   const [idleLeftMs, setIdleLeftMs] = useState<number | null>(null);
 
-  const loadMe = useCallback(async () => {
-    try {
-      const me = await apiGet<Me>("/auth/me");
+  // Each call starts a new "round"; a retry loop from an earlier round stops itself when it sees
+  // that a newer one began (the person signed out, or in as someone else).
+  const round = useRef(0);
+
+  // `patient` (a fresh sign-in or page load): if the server is slow or unreachable, keep trying by
+  // itself, with the page saying what is going on, instead of ending in an error. Without it (a
+  // refresh while someone is already using the app) one failure is reported as before.
+  const loadMe = useCallback(async (patient = false) => {
+    const mine = ++round.current;
+    const result = await checkAccess({
+      attempt: () => apiGet<Me>("/auth/me", ATTEMPT_TIMEOUT_MS),
+      isCurrent: () => mine === round.current,
+      onWaiting: (message) =>
+        setState((s) => ({ ...s, phase: "loading", message })),
+      patient,
+    });
+    if (result.ok) {
+      const me = result.value;
       const phase: AuthPhase = me.access === "none" ? "no_access" : me.access;
       setState({ phase, me, message: null });
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setState({ phase: "signed_out", me: null, message: err.message });
-      } else if (err instanceof ApiError && err.status === 403) {
-        setState({ phase: "refused", me: null, message: err.message });
-      } else {
-        setState({
-          phase: "error",
-          me: null,
-          message:
-            err instanceof Error ? err.message : "Could not check your access.",
-        });
-      }
+      return;
+    }
+    if ("cancelled" in result) return;
+    const err = result.error;
+    if (err instanceof ApiError && err.status === 401) {
+      setState({ phase: "signed_out", me: null, message: err.message });
+    } else if (err instanceof ApiError && err.status === 403) {
+      setState({ phase: "refused", me: null, message: err.message });
+    } else {
+      setState({
+        phase: "error",
+        me: null,
+        message:
+          err instanceof Error ? err.message : "Could not check your access.",
+      });
     }
   }, []);
 
@@ -122,6 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       uid.current = next;
 
       if (!user) {
+        round.current++; // stop any access check still retrying for the previous person
         // Signed out for being idle (here or in another tab): lock the screen and keep the page.
         if (
           wasIdleSignedOut() &&
@@ -159,7 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       lockedUid.current = null;
       if (phaseRef.current !== "locked")
         setState((s) => ({ ...s, phase: "loading" }));
-      void loadMe();
+      void loadMe(true);
     });
   }, [loadMe]);
 
@@ -238,6 +257,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     lockedUid.current = null;
     clearIdleSignedOut();
     await signOutOfGoogle();
+    round.current++;
     setState({ phase: "signed_out", me: null, message: null });
   }, []);
 
@@ -250,7 +270,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         (state.me?.actions ?? []).includes(action),
       signIn,
       signOut,
-      refresh: loadMe,
+      refresh: () => loadMe(false),
       idleLeftMs,
       stayActive,
     }),

@@ -85,7 +85,7 @@ export function ProductsListPage() {
   const sync = useOfferingSync(() => {
     loadProposals();
     loadProducts();
-  });
+  }, loadProposals);
 
   function reloadAfterDecision() {
     loadProducts();

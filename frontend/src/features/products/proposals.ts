@@ -18,14 +18,25 @@ export const APPROVE_LABEL: Record<OfferingProposalChange, string> = {
   removed: "Archive",
 };
 
-// "Checking page 12 of 59…" while a check runs.
+// "Checking page 12 of 59…" while a check runs; what it is doing ("Screening blog posts (batch 3
+// of 38)…") while there is no page count yet.
 export function progressLabel(status: OfferingSyncStatus): string {
-  const done = status.progress?.done;
-  const total = status.progress?.total;
+  const progress = status.progress;
+  const done = progress?.done;
+  const total = progress?.total;
   if (typeof done === "number" && typeof total === "number" && total > 0) {
-    return `Checking page ${formatNumber(done)} of ${formatNumber(total)}…`;
+    const what = progress?.stage === "posts" ? "blog post" : "page";
+    return `Checking ${what} ${formatNumber(done)} of ${formatNumber(total)}…`;
   }
+  if (progress?.detail) return progress.detail;
   return "Starting the check…";
+}
+
+// How many findings the running check has made so far (new plus changed), so the review list can
+// be reloaded when the number grows instead of only when the whole check ends.
+export function findingsSoFar(status: OfferingSyncStatus | null): number {
+  const progress = status?.progress;
+  return (progress?.new ?? 0) + (progress?.changed ?? 0);
 }
 
 // "Checked 3 days ago · 2 new, 1 changed" / "Checked 3 days ago · nothing new".

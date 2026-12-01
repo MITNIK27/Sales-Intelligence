@@ -7,6 +7,7 @@ import type { FollowUpItem } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
 import { ACTIONS } from "@/auth/types";
 import { Logo } from "@/components/Logo";
+import { useMonitorAlerts } from "@/features/monitor/MonitorAlerts";
 import { APP_VERSION } from "@/lib/app-meta";
 import { NAV_GROUPS } from "@/lib/nav";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,8 @@ export function AppSidebar({
   const [accessRequests, setAccessRequests] = useState<number | null>(null);
   const { can } = useAuth();
   const managesUsers = can(ACTIONS.usersManage);
+  // Problems with the worker or the API, for administrators only (empty for everyone else).
+  const monitorAlerts = useMonitorAlerts();
 
   useEffect(() => {
     if (limited) return;
@@ -55,6 +58,7 @@ export function AppSidebar({
 
   const badgeFor = (to: string): number | null => {
     if (to === "/users") return accessRequests;
+    if (to === "/monitor") return monitorAlerts.length || null;
     if (to === "/outreach") {
       return draftsToReview === null && dueFollowUpCount === null
         ? null

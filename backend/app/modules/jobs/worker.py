@@ -1,12 +1,23 @@
+import argparse
 import asyncio
 import logging
+import os
+import sys
 import time
 import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.tenancy import DEFAULT_ORGANIZATION_ID
 from app.db import models as _models  # noqa: F401 - registers all models with SQLAlchemy
+from app.db import session as db_session
 from app.db.session import SessionLocal, use_role
 from app.modules.documents.cards import (
     JOB_TYPE_SUMMARISE_DOCUMENT,
@@ -27,11 +38,14 @@ from app.modules.ingestion.market_discovery import (
 )
 from app.modules.ingestion.service import JOB_TYPE_INGEST_CSV, process_csv_ingestion_job
 from app.modules.jobs.errors import friendly_error
+from app.modules.jobs.heartbeat import write_heartbeat
+from app.modules.jobs.lanes import conflict_keys, is_long
 from app.modules.jobs.models import Job
 from app.modules.jobs.service import (
-    claim_next_pending_job,
+    claim_next_job,
     mark_job_done,
     mark_job_failed,
+    recover_orphaned_jobs,
     report_job_progress,
     requeue_stale_jobs,
 )
@@ -61,6 +75,7 @@ from app.modules.qualification.service import (
     run_adhoc_qualification_job,
     run_bulk_qualification_job,
 )
+from app.modules.seed.loader import apply_seed_packs
 from app.modules.usage.context import usage_scope
 from app.modules.verification.service import (
     JOB_TYPE_VERIFY_CONTACTS,
@@ -171,28 +186,289 @@ async def _queue_scheduled_jobs() -> None:
         logger.warning("could not queue document summaries", exc_info=True)
 
 
-async def run_worker(poll_interval_seconds: float = 2.0) -> None:
-    logger.info("job worker starting, poll_interval=%.1fs", poll_interval_seconds)
-    next_schedule_check = 0.0
+# One worker only (docs/architecture.md): the database enforces it. Any fixed number will do, as
+# long as nothing else in this database uses the same one.
+WORKER_LOCK_KEY = 7_340_118_262
+HEARTBEAT_EVERY_SECONDS = 15.0
+# The scheduled mode (`--budget-seconds`): a new process every minute, so it polls faster and the
+# once-an-hour checks are rate limited by a timestamp file instead of by one process's clock.
+SCHEDULED_POLL_SECONDS = 5.0
+SCHEDULED_HOUSEKEEPING_SECONDS = 900.0
+_HOUSEKEEPING_STAMP = "worker-housekeeping.stamp"
+# A scheduled worker stops taking new jobs after this long, finishes what it is running and ends,
+# so a fresh process takes over (the scheduler's own time limit is longer).
+SCHEDULED_MAX_LIFETIME_SECONDS = 7200.0
+
+
+class WorkerLock:
+    """The single-worker rule, held by the database: a session-level advisory lock on a connection
+    this process keeps open. It is released the moment the process dies, however it dies, so a
+    crashed or frozen worker can never block the next one."""
+
+    def __init__(self) -> None:
+        self._connection: AsyncConnection | None = None
+
+    async def acquire(self) -> bool:
+        # AUTOCOMMIT: no transaction stays open on this connection for the life of the process.
+        connection = await db_session.engine.connect()
+        connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
+        row = await connection.execute(
+            text("select pg_try_advisory_lock(:key)"), {"key": WORKER_LOCK_KEY}
+        )
+        if not row.scalar():
+            await connection.close()
+            return False
+        self._connection = connection
+        return True
+
+    async def still_held(self) -> bool:
+        """False when the connection has gone (the lock went with it)."""
+        if self._connection is None:
+            return False
+        try:
+            await self._connection.execute(text("select 1"))
+        except Exception:  # noqa: BLE001 - any failure means the lock cannot be relied on
+            return False
+        return True
+
+    async def release(self) -> None:
+        if self._connection is None:
+            return
+        try:
+            await self._connection.execute(
+                text("select pg_advisory_unlock(:key)"), {"key": WORKER_LOCK_KEY}
+            )
+        except Exception:  # noqa: BLE001 - closing the connection releases it anyway
+            pass
+        finally:
+            await self._connection.close()
+            self._connection = None
+
+
+@dataclass
+class _Running:
+    """A job this worker is running right now."""
+
+    job_id: uuid.UUID
+    job_type: str
+    keys: frozenset[str]
+    long: bool
+    since: datetime
+
+
+class _Pulse:
+    """What the worker reports about itself while it runs."""
+
+    def __init__(self, mode: str) -> None:
+        self.mode = mode
+        self.started_at = datetime.now(UTC)
+        self.jobs: list[dict[str, str]] = []
+
+    @property
+    def job(self) -> dict[str, str] | None:
+        """The first job, kept for readers that know only one job at a time."""
+        return self.jobs[0] if self.jobs else None
+
+    def details(self) -> dict[str, object]:
+        return {"mode": self.mode, "job": self.job, "jobs": self.jobs}
+
+    def set_running(self, running: Iterable[_Running]) -> None:
+        self.jobs = [
+            {"id": str(r.job_id), "type": r.job_type, "since": r.since.isoformat()}
+            for r in sorted(running, key=lambda r: r.since)
+        ]
+
+    async def beat(self) -> None:
+        await write_heartbeat(self.started_at, self.details(), os.getpid())
+
+
+async def _keep_pulse(pulse: _Pulse, lock: WorkerLock) -> None:
+    """Runs next to the job loop, so a long job cannot silence the heartbeat. If the lock
+    connection is lost another worker could start: this one stops at once, and its job is picked
+    up again by the next worker's recovery."""
     while True:
-        if time.monotonic() >= next_schedule_check:
-            await _queue_scheduled_jobs()
-            next_schedule_check = time.monotonic() + _SCHEDULE_CHECK_SECONDS
+        await asyncio.sleep(HEARTBEAT_EVERY_SECONDS)
+        if not await lock.still_held():
+            logger.error("lost the database connection holding the worker lock; exiting")
+            os._exit(3)
+        await pulse.beat()
+
+
+def _housekeeping_due(directory: str, every_seconds: float) -> bool:
+    """For the scheduled mode: true at most once per `every_seconds`, remembered in a file so it
+    holds across the new process started each minute. Any file trouble means "yes, run it": the
+    checks are a few small queries."""
+    stamp = Path(directory) / _HOUSEKEEPING_STAMP
+    try:
+        if stamp.exists() and time.time() - stamp.stat().st_mtime < every_seconds:
+            return False
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.touch()
+    except OSError:
+        return True
+    return True
+
+
+async def _load_starter_data() -> None:
+    """Loads starter data a new system has not had yet (role categories). Never a reason to stop:
+    the application works without it, the data is simply added in the app."""
+    try:
         async with SessionLocal() as session:
-            requeued = await requeue_stale_jobs(session)
-            if requeued:
-                logger.warning("requeued %d stale job(s)", requeued)
-            job = await claim_next_pending_job(session)
-            await session.commit()
+            applied = await apply_seed_packs(session)
+        if applied:
+            logger.info("loaded starter data: %s", applied)
+    except Exception:  # noqa: BLE001 - starter data must never stop the worker
+        logger.warning("could not load the starter data", exc_info=True)
 
-        if job is None:
-            await asyncio.sleep(poll_interval_seconds)
-            continue
 
+async def _run_job(job: Job) -> None:
+    """One job, start to finish, as its own task. `_process_one_job` already turns a failing handler
+    into a failed job; this catches anything beyond that (a database hiccup while recording the
+    failure) so one job can never take the worker down. A job left `running` that way is put back by
+    the next worker's recovery."""
+    try:
         await _process_one_job(job)
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001 - isolate every job from the worker and from the others
+        logger.exception("job %s (%s) ended with an unexpected error", job.id, job.job_type)
+
+
+async def run_worker(
+    poll_interval_seconds: float = 10.0, budget_seconds: float | None = None
+) -> int:
+    """Runs jobs until stopped, several at once: a few slots, of which only some may be long jobs,
+    so a long job never holds up the next quick one (see `jobs/lanes.py`).
+
+    With `budget_seconds` (the scheduled mode) the worker stops once that long has passed and it is
+    idle, so a scheduler can start the next run a minute later: a hung process is replaced, and a
+    frozen window cannot exist. It keeps taking jobs while any is still running (a long job must not
+    make the quick ones behind it wait for the next run), and after `SCHEDULED_MAX_LIFETIME_SECONDS`
+    stops taking new ones, finishes what is running and ends, so a fresh process takes over.
+    Returns 0 normally, and also when another worker already holds the lock."""
+    scheduled = budget_seconds is not None
+    mode = "scheduled" if scheduled else "loop"
+    if scheduled:
+        poll_interval_seconds = SCHEDULED_POLL_SECONDS
+    settings = get_settings()
+    max_jobs = max(1, settings.worker_max_concurrent_jobs)
+    max_long = max(1, min(settings.worker_max_long_jobs, max_jobs))
+    lock = WorkerLock()
+    if not await lock.acquire():
+        logger.warning("another worker is already running; this one is exiting")
+        return 0
+
+    logger.info(
+        "job worker starting (%s), up to %d jobs at once (%d long), poll_interval=%.1fs",
+        mode,
+        max_jobs,
+        max_long,
+        poll_interval_seconds,
+    )
+    pulse = _Pulse(mode)
+    pulse_task = asyncio.create_task(_keep_pulse(pulse, lock))
+    running: dict[asyncio.Task[None], _Running] = {}
+    try:
+        await pulse.beat()
+        async with SessionLocal() as session:
+            recovered = await recover_orphaned_jobs(session)
+            await session.commit()
+        if recovered:
+            logger.warning(
+                "put %d unfinished job(s) from an earlier worker back in the queue", recovered
+            )
+        await _load_starter_data()
+
+        began = time.monotonic()
+        deadline = began + budget_seconds if budget_seconds is not None else None
+        lifetime_end = began + SCHEDULED_MAX_LIFETIME_SECONDS if scheduled else None
+        next_schedule_check = 0.0
+        while True:
+            now = time.monotonic()
+            for task in [t for t in running if t.done()]:
+                finished = running.pop(task)
+                logger.debug("job %s (%s) finished", finished.job_id, finished.job_type)
+            claiming = lifetime_end is None or now < lifetime_end
+            past_budget = deadline is not None and now >= deadline
+
+            claimed = False
+            if claiming:
+                if scheduled:
+                    due = _housekeeping_due(settings.log_dir, SCHEDULED_HOUSEKEEPING_SECONDS)
+                else:
+                    due = now >= next_schedule_check
+                    if due:
+                        next_schedule_check = now + _SCHEDULE_CHECK_SECONDS
+                if due:
+                    await _queue_scheduled_jobs()
+                async with SessionLocal() as session:
+                    requeued = await requeue_stale_jobs(
+                        session, {r.job_id for r in running.values()}
+                    )
+                    await session.commit()
+                    if requeued:
+                        logger.warning("requeued %d stale job(s)", requeued)
+                    while len(running) < max_jobs:
+                        long_running = sum(1 for r in running.values() if r.long)
+                        busy = frozenset(k for r in running.values() for k in r.keys)
+                        job = await claim_next_job(
+                            session, allow_long=long_running < max_long, busy_keys=busy
+                        )
+                        await session.commit()
+                        if job is None:
+                            break
+                        info = _Running(
+                            job_id=job.id,
+                            job_type=job.job_type,
+                            keys=conflict_keys(job.payload),
+                            long=is_long(job.job_type),
+                            since=datetime.now(UTC),
+                        )
+                        # Report before the job starts: it and the heartbeat both use the database.
+                        pulse.set_running([*running.values(), info])
+                        await pulse.beat()
+                        running[asyncio.create_task(_run_job(job))] = info
+                        claimed = True
+            pulse.set_running(running.values())
+            # Only now, after looking for work: past its budget (or its lifetime) an idle worker
+            # ends, but never while a job is waiting only for a free slot.
+            if not running and (past_budget or not claiming):
+                await pulse.beat()
+                break
+            if claimed or not running:
+                await pulse.beat()
+
+            if running:
+                await asyncio.wait(
+                    set(running), timeout=poll_interval_seconds, return_when=asyncio.FIRST_COMPLETED
+                )
+            else:
+                await asyncio.sleep(poll_interval_seconds)
+    finally:
+        pulse_task.cancel()
+        for task in running:
+            task.cancel()
+        if running:
+            await asyncio.gather(*running, return_exceptions=True)
+        pulse.set_running([])
+        await lock.release()
+    return 0
+
+
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="The Sales Intelligence background worker.")
+    parser.add_argument(
+        "--budget-seconds",
+        type=float,
+        default=None,
+        help="scheduled mode: stop taking new jobs after this many seconds and exit (for a "
+        "scheduler that starts the worker every minute). Without it the worker runs until stopped.",
+    )
+    return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
-    configure_logging()
+    args = _parse_args(sys.argv[1:])
+    configure_logging("worker")
     use_role("worker")  # worker timeouts and name in pg_stat_activity, before the first query
-    asyncio.run(run_worker())
+    sys.exit(asyncio.run(run_worker(budget_seconds=args.budget_seconds)))

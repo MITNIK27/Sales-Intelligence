@@ -20,6 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { RoleCategoryHistory } from "@/features/role_categories/RoleCategoryHistory";
 
 export function RoleCategoryListPage() {
   const [data, setData] = useState<RoleCategoryList | null>(null);
@@ -27,6 +28,8 @@ export function RoleCategoryListPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  // Bumped after a change, so the history below follows it.
+  const [historyKey, setHistoryKey] = useState(0);
 
   function loadCategories() {
     setError(null);
@@ -48,6 +51,7 @@ export function RoleCategoryListPage() {
     try {
       await apiDelete(`/role-categories/${id}`);
       await loadCategories();
+      setHistoryKey((key) => key + 1);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "failed to delete category",
@@ -176,6 +180,13 @@ export function RoleCategoryListPage() {
           </>
         )}
       </Card>
+
+      <RoleCategoryHistory
+        refreshKey={historyKey}
+        onRestored={() => {
+          void loadCategories();
+        }}
+      />
     </div>
   );
 }

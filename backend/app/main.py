@@ -1,4 +1,5 @@
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.auth import auth_router, users_router
 from app.api.v1.companies import router as companies_router
@@ -13,6 +14,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.ingestion import router as ingestion_router
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.market_discovery import router as market_discovery_router
+from app.api.v1.monitor import router as monitor_router
 from app.api.v1.offerings import router as offerings_router
 from app.api.v1.opportunities import company_router as opportunity_company_router
 from app.api.v1.opportunities import router as opportunities_router
@@ -25,18 +27,35 @@ from app.api.v1.recommendations import router as recommendations_router
 from app.api.v1.role_relevance import category_router as role_category_router
 from app.api.v1.role_relevance import company_router as role_relevance_company_router
 from app.api.v1.usage import router as usage_router
+from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db import models as _models  # noqa: F401 - registers all models with SQLAlchemy
 from app.modules.auth.deps import signed_in
 from app.modules.usage.route_tag import tag_usage_with_route
 
-configure_logging()
+configure_logging("api")
 
+_docs = get_settings().api_docs_enabled
 app = FastAPI(
     title="Sales Intelligence API",
     version="0.1.0",
     dependencies=[Depends(tag_usage_with_route)],
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
 )
+
+# The front end may live on its own hostname: then the browser needs permission (CORS) to call the
+# API. Sign-in travels as a bearer token, not a cookie, so credentials stay off.
+if get_settings().cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=get_settings().cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        allow_credentials=False,
+        max_age=600,
+    )
 
 # Open without signing in: the health check, and the endpoints for a person whose Google account is
 # verified but who has no access yet (who am I, ask for access).
@@ -60,6 +79,7 @@ for router in (
     draft_router,
     enrichment_router,
     market_discovery_router,
+    monitor_router,
     outreach_router,
     offerings_router,  # before products: /products/sync
     opportunities_router,

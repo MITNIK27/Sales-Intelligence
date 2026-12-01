@@ -402,6 +402,23 @@ snapshots by `scripts/reset_test_data.py`; removed with its snapshot (cascade).
   (JSON list of the questions asked), `call`, `summary` and `sources` (JSON, the answer as given),
   `cached` (a saved answer was shown), `refreshed`, `model_used`, `prompt_version`, `created_at`
 
+### ActivityLog (table `activity_log`)
+One short row per change to something people maintain by hand (role categories first): who, what
+(`action`: created, updated, deleted, restored), a one-line plain `summary`, and `before` and `after`
+copies, so a deletion can be undone from the history shown under the role categories. Append-only;
+`entity_id` has no foreign key so the history outlives the thing; `user_id` is a real key (empty for a
+change the system made itself, such as a starter default).
+
+### SeedPack (table `seed_packs`)
+Which starter data has been applied to this database (`name`, `version`), so it is applied once and a
+deletion made later stays. The packs are files in `app/modules/seed/data/` and ship with the app; today
+that is the role categories. Offerings are never seeded.
+
+### ServiceHeartbeat (table `service_heartbeats`)
+One row per background service (the worker), replaced every few seconds: when it was last seen, when
+this process started, its process id, and what it is doing. The app and the Monitor tab read it to tell
+a running worker from a stopped one; a missing row or table means "unknown", never "down".
+
 ### ReviewDecision (table `review_decisions`)
 Append-only record of what a person decided about something the system flagged (control G4 in
 [`ai-governance.md`](ai-governance.md)). Written by `modules/review/` when a flagged company or

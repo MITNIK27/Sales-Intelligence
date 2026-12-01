@@ -1,6 +1,9 @@
 import { idToken } from "@/auth/firebase";
 
-const API_BASE = "/api/v1";
+// Same site by default (the dev server and a single-host deploy forward /api). When the API has its
+// own hostname, the build sets VITE_API_ORIGIN, for example https://api.example.com.
+const API_ORIGIN = (import.meta.env.VITE_API_ORIGIN ?? "").replace(/\/+$/, "");
+const API_BASE = `${API_ORIGIN}/api/v1`;
 
 // Fired when the API says the person is no longer signed in (401), so the app can show the
 // sign-in page; and when it refuses an action for their role or account (403).
@@ -47,7 +50,15 @@ interface Options {
   method?: string;
   json?: unknown;
   form?: FormData;
+  // Give up after this long and say the server did not answer, instead of waiting forever. Only
+  // for quick requests (the sign-in check); AI requests can rightly take a minute or more.
+  timeoutMs?: number;
 }
+
+export const NO_ANSWER_MESSAGE =
+  "The server did not answer. Please try again in a minute; if it keeps happening, tell the Sales Intelligence team.";
+export const UNREACHABLE_MESSAGE =
+  "Could not reach the server. Check your connection and try again; if it keeps happening, tell the Sales Intelligence team.";
 
 async function send(path: string, options: Options, fresh: boolean) {
   const headers: Record<string, string> = {};
@@ -59,11 +70,25 @@ async function send(path: string, options: Options, fresh: boolean) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(options.json);
   }
-  return fetch(`${API_BASE}${path}`, {
-    method: options.method ?? "GET",
-    headers,
-    body,
-  });
+  const controller = options.timeoutMs ? new window.AbortController() : null;
+  const timer = controller
+    ? window.setTimeout(() => controller.abort(), options.timeoutMs)
+    : null;
+  try {
+    return await fetch(`${API_BASE}${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body,
+      signal: controller?.signal,
+    });
+  } catch {
+    // No response at all: status 0, so it is never mistaken for being signed out (401).
+    if (controller?.signal.aborted)
+      throw new ApiError(NO_ANSWER_MESSAGE, 0, "no_answer");
+    throw new ApiError(UNREACHABLE_MESSAGE, 0, "unreachable");
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
 }
 
 // Every request goes through here, so each one carries the sign-in token. A 401 is tried once more
@@ -82,8 +107,8 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export function apiGet<T>(path: string): Promise<T> {
-  return request<T>(path);
+export function apiGet<T>(path: string, timeoutMs?: number): Promise<T> {
+  return request<T>(path, { timeoutMs });
 }
 
 export function apiPost<T>(path: string, body?: unknown): Promise<T> {

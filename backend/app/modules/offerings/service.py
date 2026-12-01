@@ -7,6 +7,7 @@ Every page it considers is remembered in the `offering_pages` ledger. A page who
 no credit. A page that did move is read, and the model is only called when its text really
 changed."""
 
+import asyncio
 import hashlib
 import logging
 import re
@@ -61,6 +62,14 @@ JOB_TYPE_SYNC_OFFERINGS = "sync_offerings"
 ProgressCallback = Callable[..., Awaitable[None]]
 
 _COMMIT_EVERY = 10
+
+# Time limits for the steps that wait on something outside (the website, the model). Nothing in a
+# sync may wait forever: a step that runs out of time is counted as a failed page, or an undecided
+# batch, and the sync carries on. The database steps have no limit here on purpose: cancelling one
+# half way can spoil the session.
+_LIST_TIMEOUT_SECONDS = 60.0
+_PAGE_FETCH_TIMEOUT_SECONDS = 90.0
+_EXTRACT_TIMEOUT_SECONDS = 150.0
 
 REASON_OFFERING = "read as an offering"
 REASON_NOT_OFFERING = "the model judged it not to be an offering"
@@ -195,10 +204,34 @@ async def run_sync(
     domain = settings.offerings_site_domain
     excluded = settings.offerings_exclude_paths
 
-    site_entries = [
-        SitemapEntry(canonical_url(e.url), e.lastmod)
-        for e in await source.list_entries(settings.offerings_sitemap_url)
-    ]
+    counts = {
+        "pages_checked": 0,
+        "skipped": 0,
+        "screened_out": 0,
+        "deferred": 0,
+        "new": 0,
+        "changed": 0,
+        "removed": 0,
+        "unchanged": 0,
+        "not_offering": 0,
+        "failed": 0,
+    }
+
+    async def say(detail: str, stage: str = "listing") -> None:
+        """What the check is doing right now, for the page, while no page count applies yet."""
+        if progress_callback is not None:
+            await progress_callback(0, 0, detail=detail, stage=stage, **counts)
+
+    await say("Reading the website's page list…")
+    try:
+        async with asyncio.timeout(_LIST_TIMEOUT_SECONDS):
+            listed = await source.list_entries(settings.offerings_sitemap_url)
+    except TimeoutError as exc:
+        raise SyncFailed(
+            "The website's page list did not load in time. Nothing was changed; "
+            "try again in a few minutes."
+        ) from exc
+    site_entries = [SitemapEntry(canonical_url(e.url), e.lastmod) for e in listed]
     site_lastmod = {e.url: e.lastmod for e in site_entries}
     refs = [
         PageRef(url, LANE_SITE, site_lastmod.get(url))
@@ -210,12 +243,11 @@ async def run_sync(
     posts_readable = False
     if settings.offerings_post_sitemap_url and triage_llm is not None:
         try:
-            post_entries = [
-                SitemapEntry(canonical_url(e.url), e.lastmod)
-                for e in await source.list_entries(settings.offerings_post_sitemap_url)
-            ]
+            async with asyncio.timeout(_LIST_TIMEOUT_SECONDS):
+                listed_posts = await source.list_entries(settings.offerings_post_sitemap_url)
+            post_entries = [SitemapEntry(canonical_url(e.url), e.lastmod) for e in listed_posts]
             posts_readable = True
-        except PageSourceError as exc:
+        except (PageSourceError, TimeoutError) as exc:
             logger.warning("could not read the post sitemap, skipping blog posts: %s", exc)
     post_lastmod = {e.url: e.lastmod for e in post_entries}
 
@@ -276,18 +308,6 @@ async def run_sync(
     )
     ledger = await _heal_ledger(session, list(ledger_rows))
 
-    counts = {
-        "pages_checked": 0,
-        "skipped": 0,
-        "screened_out": 0,
-        "deferred": 0,
-        "new": 0,
-        "changed": 0,
-        "removed": 0,
-        "unchanged": 0,
-        "not_offering": 0,
-        "failed": 0,
-    }
     recheck = settings.offerings_full_recheck_days
     unknown_days = settings.offerings_unknown_lastmod_days
 
@@ -305,21 +325,6 @@ async def run_sync(
     to_read = [r for r in refs if not can_skip(ledger.get(r.url), r, now, recheck, unknown_days)]
     counts["skipped"] += len(refs) - len(to_read)
 
-    if post_refs and triage_llm is not None:
-        to_read.extend(
-            await _screen_posts(
-                session,
-                source,
-                triage_llm,
-                settings,
-                post_refs,
-                ledger,
-                organization_id,
-                now,
-                counts,
-            )
-        )
-
     # Pages a person has asked to be read as offerings are read even if the sitemap no longer
     # lists them (a screened-out post, or an address added by hand).
     queued = {r.url for r in to_read}
@@ -334,77 +339,123 @@ async def run_sync(
                 )
             )
 
-    unreadable = 0
-    for index, ref in enumerate(to_read, start=1):
-        counts["pages_checked"] += 1
-        row = ledger.get(ref.url)
-        text = await source.fetch_text(ref.url)
-        if text is None:
-            _remember(session, ledger, organization_id, ref, VERDICT_FAILED, REASON_UNREADABLE, now)
-            counts["failed"] += 1
-            unreadable += 1
-        else:
-            digest = content_hash(text)
-            forced = bool(row and row.force_extract)
-            if row and row.content_hash == digest and row.verdict != VERDICT_FAILED and not forced:
-                # The page reads exactly as before: only its last-modified time moved.
+    tally = {"unreadable": 0}
+
+    async def read_pages(batch: list[PageRef], stage: str) -> None:
+        """Reads each page, decides what it is, and keeps the ledger. Saves as it goes, so what is
+        found can be reviewed while the check is still running."""
+        for index, ref in enumerate(batch, start=1):
+            counts["pages_checked"] += 1
+            row = ledger.get(ref.url)
+            try:
+                async with asyncio.timeout(_PAGE_FETCH_TIMEOUT_SECONDS):
+                    text = await source.fetch_text(ref.url)
+            except TimeoutError:
+                logger.warning("reading %s took too long, skipping it", ref.url)
+                text = None
+            if text is None:
                 _remember(
-                    session,
-                    ledger,
-                    organization_id,
-                    ref,
-                    row.verdict,
-                    row.reason or "",
-                    now,
-                    digest,
-                    fetched=True,
+                    session, ledger, organization_id, ref, VERDICT_FAILED, REASON_UNREADABLE, now
                 )
-                counts["unchanged"] += 1
+                counts["failed"] += 1
+                tally["unreadable"] += 1
             else:
-                outcome, name = await _process_page(
-                    session,
-                    organization_id,
-                    llm,
-                    ref,
-                    text,
-                    digest,
-                    by_url.get(ref.url),
-                    pending_by_url,
-                    rejected,
-                    now,
-                    forced,
-                )
-                verdict, reason = _verdict_for(outcome)
-                _remember(
-                    session,
-                    ledger,
-                    organization_id,
-                    ref,
-                    verdict,
-                    reason,
-                    now,
-                    digest,
-                    title=name,
-                    fetched=True,
-                )
-                if forced and ledger[ref.url].force_extract:
-                    ledger[ref.url].force_extract = False
-                counts[outcome] += 1
-        if progress_callback is not None:
-            await progress_callback(index, len(to_read), **counts)
-        if index % _COMMIT_EVERY == 0:
-            await session.commit()
-
-    # A run that could read little or nothing is a failed check, not a quiet success, and it
-    # must never conclude that pages have disappeared.
-    tried = counts["pages_checked"]
-    if (tried >= 5 and unreadable == tried) or (tried >= 10 and unreadable * 2 >= tried):
+                digest = content_hash(text)
+                forced = bool(row and row.force_extract)
+                if (
+                    row
+                    and row.content_hash == digest
+                    and row.verdict != VERDICT_FAILED
+                    and not forced
+                ):
+                    # The page reads exactly as before: only its last-modified time moved.
+                    _remember(
+                        session,
+                        ledger,
+                        organization_id,
+                        ref,
+                        row.verdict,
+                        row.reason or "",
+                        now,
+                        digest,
+                        fetched=True,
+                    )
+                    counts["unchanged"] += 1
+                else:
+                    outcome, name = await _process_page(
+                        session,
+                        organization_id,
+                        llm,
+                        ref,
+                        text,
+                        digest,
+                        by_url.get(ref.url),
+                        pending_by_url,
+                        rejected,
+                        now,
+                        forced,
+                    )
+                    verdict, reason = _verdict_for(outcome)
+                    _remember(
+                        session,
+                        ledger,
+                        organization_id,
+                        ref,
+                        verdict,
+                        reason,
+                        now,
+                        digest,
+                        title=name,
+                        fetched=True,
+                    )
+                    if forced and ledger[ref.url].force_extract:
+                        ledger[ref.url].force_extract = False
+                    counts[outcome] += 1
+            if progress_callback is not None:
+                await progress_callback(index, len(batch), stage=stage, **counts)
+            if index % _COMMIT_EVERY == 0:
+                await session.commit()
         await session.commit()
-        raise SyncFailed(
-            f"Could not read {unreadable} of {tried} pages, most likely a network problem "
-            "reaching the website. Nothing was changed; try again in a few minutes."
-        )
 
+    def check_readable() -> None:
+        # A run that could read little or nothing is a failed check, not a quiet success, and it
+        # must never conclude that pages have disappeared.
+        tried = counts["pages_checked"]
+        unreadable = tally["unreadable"]
+        if (tried >= 5 and unreadable == tried) or (tried >= 10 and unreadable * 2 >= tried):
+            raise SyncFailed(
+                f"Could not read {unreadable} of {tried} pages, most likely a network problem "
+                "reaching the website. Nothing was changed; try again in a few minutes."
+            )
+
+    # The site's own pages first: they are few and are where the offerings are, so the first
+    # results can be reviewed within minutes. Blog posts (hundreds, screened by title) come after.
+    await read_pages(to_read, "pages")
+    check_readable()
+
+    if post_refs and triage_llm is not None:
+
+        async def screening(done: int, total: int) -> None:
+            await say(f"Screening blog posts (batch {done} of {total})…", "screening")
+
+        await say("Screening blog posts…", "screening")
+        post_reads = await _screen_posts(
+            session,
+            source,
+            triage_llm,
+            settings,
+            post_refs,
+            ledger,
+            organization_id,
+            now,
+            counts,
+            screening,
+        )
+        await session.commit()
+        await read_pages(post_reads, "posts")
+        check_readable()
+
+    await say("Looking for pages that have left the website…", "finishing")
     counts["removed"] = await _propose_removals(
         session,
         organization_id,
@@ -440,6 +491,7 @@ async def _screen_posts(
     organization_id: uuid.UUID,
     now: datetime,
     counts: dict[str, int],
+    on_batch: Callable[[int, int], Awaitable[None]] | None = None,
 ) -> list[PageRef]:
     """Looks at blog posts the ledger has not already settled, using only titles, and returns the
     few worth reading in full (newest first, up to the per-sync cap)."""
@@ -458,8 +510,9 @@ async def _screen_posts(
         return []
 
     try:
-        info = await source.describe(settings.offerings_post_sitemap_url)
-    except PageSourceError:
+        async with asyncio.timeout(_LIST_TIMEOUT_SECONDS):
+            info = await source.describe(settings.offerings_post_sitemap_url)
+    except (PageSourceError, TimeoutError):
         info = {}
     pages = []
     for ref in fresh:
@@ -467,7 +520,7 @@ async def _screen_posts(
         ref.title = title or title_from_url(ref.url)
         pages.append(TriagePage(ref.url, ref.title, description))
 
-    likely, screened_out, _undecided = await triage_posts(triage_llm, pages)
+    likely, screened_out, _undecided = await triage_posts(triage_llm, pages, on_batch)
     by_ref = {r.url: r for r in fresh}
     for page in screened_out:
         _remember(
@@ -585,9 +638,10 @@ async def _process_page(
             return "unchanged", None  # a person already said no to this version of the page
 
     try:
-        extraction = await extract_offering(llm, url, text, forced=forced)
-    except LLMError as exc:
-        logger.warning("could not read %s: %s", url, exc)
+        async with asyncio.timeout(_EXTRACT_TIMEOUT_SECONDS):
+            extraction = await extract_offering(llm, url, text, forced=forced)
+    except (LLMError, TimeoutError) as exc:
+        logger.warning("could not read %s: %s", url, exc or "the model took too long")
         return "failed", None
     if extraction is None:
         return "not_offering", None

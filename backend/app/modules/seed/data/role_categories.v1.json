@@ -1,0 +1,49 @@
+{
+  "name": "role_categories",
+  "version": 1,
+  "exported_at": "2026-12-01",
+  "rows": [
+    {
+      "name": "Business / P&L Leadership",
+      "description": "Senior business-side leadership (not a technical or procurement function) who can sponsor or approve a deal but is not the hands-on evaluator — useful as a secondary contact, not the first cold reach. e.g. CEO, COO, General Manager, Founder.",
+      "is_primary_target": false,
+      "is_active": true,
+      "framing_style": "business"
+    },
+    {
+      "name": "Digital Transformation / Innovation",
+      "description": "Explicitly owns a digital transformation, modernization, or innovation initiative — a strong signal of an active budget for exactly this kind of engagement. e.g. Head of Digital Transformation, VP Innovation, Chief Digital Officer.",
+      "is_primary_target": true,
+      "is_active": true,
+      "framing_style": "business"
+    },
+    {
+      "name": "IT / Engineering Leadership",
+      "description": "Owns technology architecture, engineering delivery, or the IT budget — the people who actually sign off on a new tech partner. e.g. CTO, VP Engineering, Head of IT, Director of Technology, IT Manager.",
+      "is_primary_target": true,
+      "is_active": true,
+      "framing_style": "business"
+    },
+    {
+      "name": "Marketing",
+      "description": "Owns brand, demand generation, or marketing operations — rarely involved in evaluating a technology/engineering partner. e.g. CMO, Marketing Manager, Head of Growth.",
+      "is_primary_target": false,
+      "is_active": true,
+      "framing_style": "business"
+    },
+    {
+      "name": "Product Management",
+      "description": "Owns product roadmap and feature decisions for the company's own product — not a vendor/technology-partner evaluator, and explicitly not a priority for a first cold reach. e.g. Product Manager, Head of Product, VP Product.",
+      "is_primary_target": false,
+      "is_active": true,
+      "framing_style": "business"
+    },
+    {
+      "name": "Vendor / IT Procurement",
+      "description": "Evaluates, shortlists, and selects technology vendors or outsourcing partners. Titles vary a lot by company — e.g. IT Vendor Manager, Procurement Manager, Category Manager (IT), Sourcing Lead.",
+      "is_primary_target": true,
+      "is_active": true,
+      "framing_style": "business"
+    }
+  ]
+}

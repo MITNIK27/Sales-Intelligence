@@ -43,6 +43,7 @@ export const ACTION_LABEL: Record<string, string> = {
   "documents.delete": "Delete documents",
   "bulk.jobs": "Run bulk jobs (scrape, verify, qualify)",
   "bulk.dismiss": 'Mark many companies "not a fit" at once',
+  "system.view": "See the Monitor: status, jobs, errors and logs",
 };
 
 export type UserState = "active" | "invited" | "deactivated";

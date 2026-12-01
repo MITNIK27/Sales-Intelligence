@@ -13,7 +13,8 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.jobs.models import STATUS_DONE, STATUS_PENDING, STATUS_RUNNING, Job
+from app.modules.jobs.heartbeat import worker_state
+from app.modules.jobs.models import STATUS_DONE, STATUS_FAILED, STATUS_PENDING, STATUS_RUNNING, Job
 from app.modules.jobs.service import enqueue_job
 from app.modules.offerings.models import (
     CHANGE_CHANGED,
@@ -173,6 +174,10 @@ async def reject_proposal(
     return proposal
 
 
+# After an automatic sync fails, how long before the weekly check may queue another by itself.
+FAILED_SYNC_BACKOFF = timedelta(hours=24)
+
+
 async def _latest_job(
     session: AsyncSession, organization_id: uuid.UUID, *statuses: str
 ) -> Job | None:
@@ -185,20 +190,45 @@ async def _latest_job(
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
+async def _abandoned(session: AsyncSession, job: Job | None) -> bool:
+    """A job marked `running` whose worker is known to be gone (no pulse for minutes). Nothing is
+    working on it, so it must not hold up a new check. "Unknown" (an older worker without a pulse,
+    an unmigrated database) is never treated as gone."""
+    return (
+        job is not None and job.status == STATUS_RUNNING and await worker_state(session) == "dead"
+    )
+
+
 async def start_sync(session: AsyncSession, organization_id: uuid.UUID) -> Job:
     """Queues a sync, unless one is already waiting or running (then that one is returned, so
-    pressing the button twice never doubles the work)."""
+    pressing the button twice never doubles the work). A check whose worker has gone is closed and
+    replaced, so the button always recovers by itself."""
     active = await _latest_job(session, organization_id, STATUS_PENDING, STATUS_RUNNING)
     if active is not None:
-        return active
+        if not await _abandoned(session, active):
+            return active
+        active.status = STATUS_FAILED
+        active.finished_at = datetime.now(UTC)
+        active.error = "This check did not finish, so a new one was started."
+        await session.flush()
     return await enqueue_job(session, organization_id, JOB_TYPE_SYNC_OFFERINGS, {})
 
 
 async def sync_due(session: AsyncSession, organization_id: uuid.UUID, interval_days: int) -> bool:
-    """True when no sync is waiting or running and the last finished one is older than the
-    interval (or there has never been one)."""
+    """True when no sync is waiting or running, the last finished one is older than the interval
+    (or there has never been one), and no automatic sync failed in the last day. A failed sync is
+    not retried every hour on its own: when the AI services refuse, retrying only spends calls
+    (G8). "Check now" on the Our Offerings page still starts one at any time."""
     if await _latest_job(session, organization_id, STATUS_PENDING, STATUS_RUNNING) is not None:
         return False
+    latest = await _latest_job(session, organization_id)
+    if latest is not None and latest.status == STATUS_FAILED:
+        failed_at = latest.finished_at or latest.created_at
+        if failed_at is not None:
+            if failed_at.tzinfo is None:
+                failed_at = failed_at.replace(tzinfo=UTC)
+            if datetime.now(UTC) - failed_at < FAILED_SYNC_BACKOFF:
+                return False
     last = await _latest_job(session, organization_id, STATUS_DONE)
     if last is None or last.finished_at is None:
         return True
@@ -221,7 +251,11 @@ async def enqueue_sync_if_due(
 async def sync_status(session: AsyncSession, organization_id: uuid.UUID) -> dict[str, Any]:
     latest = await _latest_job(session, organization_id)
     last_done = await _latest_job(session, organization_id, STATUS_DONE)
-    running = latest is not None and latest.status in (STATUS_PENDING, STATUS_RUNNING)
+    running = (
+        latest is not None
+        and latest.status in (STATUS_PENDING, STATUS_RUNNING)
+        and not await _abandoned(session, latest)  # nothing is working on it: let it be started
+    )
     return {
         "running": running,
         "job_id": latest.id if running and latest is not None else None,

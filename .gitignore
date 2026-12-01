@@ -51,3 +51,8 @@ agent-pdf-extractor/
 
 # Marketing and leadership briefing material, kept local and not committed
 docs/marketing/
+
+# Built deploy packages (infra/windows/build-release.ps1)
+release/
+# Server settings and passwords for deploys (infra/windows/make-production-env.ps1)
+deploy-secrets/

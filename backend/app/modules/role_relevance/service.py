@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +33,42 @@ async def create_category(
         is_primary_target=is_primary_target,
         is_active=is_active,
         framing_style=framing_style,
+    )
+    session.add(category)
+    await session.flush()
+    return category
+
+
+async def category_name_exists(
+    session: AsyncSession, organization_id: uuid.UUID, name: str
+) -> bool:
+    """Whether a category with this name (ignoring case and surrounding spaces) already exists."""
+    found = await session.execute(
+        select(RoleCategory.id)
+        .where(
+            RoleCategory.organization_id == organization_id,
+            func.lower(func.trim(RoleCategory.name)) == name.strip().lower(),
+        )
+        .limit(1)
+    )
+    return found.scalar_one_or_none() is not None
+
+
+async def restore_category(
+    session: AsyncSession,
+    organization_id: uuid.UUID,
+    category_id: uuid.UUID,
+    snapshot: dict[str, Any],
+) -> RoleCategory:
+    """Puts a deleted category back, with the id it had, from the copy kept in its history."""
+    category = RoleCategory(
+        id=category_id,
+        organization_id=organization_id,
+        name=snapshot["name"],
+        description=snapshot.get("description"),
+        is_primary_target=bool(snapshot.get("is_primary_target", False)),
+        is_active=bool(snapshot.get("is_active", True)),
+        framing_style=snapshot.get("framing_style") or FRAMING_STYLE_BUSINESS,
     )
     session.add(category)
     await session.flush()

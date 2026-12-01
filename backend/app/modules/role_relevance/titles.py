@@ -5,6 +5,7 @@ is searched for."""
 
 import re
 import uuid
+from collections.abc import Collection
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,5 +47,17 @@ def titles_from_categories(categories: list[RoleCategory]) -> SearchTitles:
     return SearchTitles(primary=collect(True), other=collect(False))
 
 
-async def load_search_titles(session: AsyncSession, organization_id: uuid.UUID) -> SearchTitles:
-    return titles_from_categories(await list_active_categories(session, organization_id))
+async def load_search_titles(
+    session: AsyncSession,
+    organization_id: uuid.UUID,
+    category_ids: Collection[uuid.UUID] | None = None,
+) -> SearchTitles:
+    """The titles to search for. With `category_ids` (a person chose which roles a run is about)
+    only those categories are used; with none chosen, or when none of the chosen ones is active any
+    more, every active category is used, as before."""
+    categories = await list_active_categories(session, organization_id)
+    if category_ids:
+        chosen = [c for c in categories if c.id in set(category_ids)]
+        if chosen:
+            categories = chosen
+    return titles_from_categories(categories)

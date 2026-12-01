@@ -223,6 +223,10 @@ async def _run_market_discovery(
         discovery_stats,
     )
 
+    # The roles a person chose for this run (Market Discovery's optional picker): the search for
+    # people looks for those titles only. Nothing chosen means every active category, as before.
+    chosen_role_ids = {uuid.UUID(c) for c in (payload.get("role_category_ids") or [])} or None
+
     companies_created = 0
     created_ids: list[str] = []
     matched_ids: list[str] = []  # found live, but the company already existed
@@ -296,6 +300,7 @@ async def _run_market_discovery(
                         contact_provider,
                         signal_provider,
                         contact_search_provider=contact_search_provider,
+                        search_category_ids=chosen_role_ids,
                     )
             except Exception as exc:  # noqa: BLE001 - isolate per-company failures
                 logger.warning(

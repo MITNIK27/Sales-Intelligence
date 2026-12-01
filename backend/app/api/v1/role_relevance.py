@@ -6,12 +6,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.tenancy import DEFAULT_ORGANIZATION_ID
 from app.db.session import get_db
+from app.modules.activity import service as activity
 from app.modules.ai_recommendation.gemini_client import GeminiClientError
 from app.modules.auth.deps import require
 from app.modules.auth.permissions import Action
 from app.modules.role_relevance.role_relevance_generator import GeminiRoleRelevanceGenerator
 from app.modules.role_relevance.schemas import (
     RoleCategoryCreate,
+    RoleCategoryHistoryItem,
+    RoleCategoryHistoryList,
     RoleCategoryList,
     RoleCategoryOut,
     RoleCategoryUpdate,
@@ -22,11 +25,13 @@ from app.modules.role_relevance.service import (
     CompanyNotFoundError,
     NoCategoriesConfiguredError,
     NoContactsError,
+    category_name_exists,
     create_category,
     delete_category,
     get_category,
     list_categories,
     list_latest_role_relevance,
+    restore_category,
     run_role_relevance_check,
     update_category,
 )
@@ -55,6 +60,14 @@ async def create_category_endpoint(
         is_active=body.is_active,
         framing_style=body.framing_style,
     )
+    await activity.record(
+        session,
+        DEFAULT_ORGANIZATION_ID,
+        category.id,
+        activity.ACTION_CREATED,
+        f'Added "{category.name}"',
+        after=activity.category_snapshot(category),
+    )
     await session.commit()
     return RoleCategoryOut.model_validate(category)
 
@@ -68,6 +81,71 @@ async def list_categories_endpoint(
     categories, total = await list_categories(session, DEFAULT_ORGANIZATION_ID, limit, offset)
     items = [RoleCategoryOut.model_validate(c) for c in categories]
     return RoleCategoryList(items=items, total=total, limit=limit, offset=offset)
+
+
+# The history routes come before "/{category_id}": otherwise "history" would be read as an id.
+@category_router.get(
+    "/history",
+    response_model=RoleCategoryHistoryList,
+    dependencies=[Depends(require(Action.ROLE_CATEGORIES_MANAGE))],
+)
+async def category_history_endpoint(
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    session: AsyncSession = Depends(get_db),
+) -> RoleCategoryHistoryList:
+    rows, total = await activity.list_history(
+        session, DEFAULT_ORGANIZATION_ID, activity.ENTITY_ROLE_CATEGORY, limit, offset
+    )
+    restorable = await activity.restorable_entries(session, DEFAULT_ORGANIZATION_ID, rows)
+    items = [
+        RoleCategoryHistoryItem(
+            id=entry.id,
+            created_at=entry.created_at,
+            action=entry.action,
+            summary=entry.summary,
+            user_name=name or ("System" if entry.user_id is None else "A team member"),
+            can_restore=entry.id in restorable,
+        )
+        for entry, name in rows
+    ]
+    return RoleCategoryHistoryList(items=items, total=total, limit=limit, offset=offset)
+
+
+@category_router.post(
+    "/history/{entry_id}/restore",
+    response_model=RoleCategoryOut,
+    status_code=201,
+    dependencies=[Depends(require(Action.ROLE_CATEGORIES_MANAGE))],
+)
+async def restore_category_endpoint(
+    entry_id: uuid.UUID, session: AsyncSession = Depends(get_db)
+) -> RoleCategoryOut:
+    entry = await activity.get_entry(session, DEFAULT_ORGANIZATION_ID, entry_id)
+    if entry is None or entry.action != activity.ACTION_DELETED or not entry.before:
+        raise HTTPException(status_code=404, detail="nothing to restore")
+    if entry.id not in await activity.restorable_entries(
+        session, DEFAULT_ORGANIZATION_ID, [(entry, None)]
+    ):
+        raise HTTPException(status_code=409, detail="This category was already put back.")
+    if await category_name_exists(session, DEFAULT_ORGANIZATION_ID, entry.before["name"]):
+        raise HTTPException(
+            status_code=409,
+            detail="A category with this name already exists. Rename it first, then restore.",
+        )
+    category = await restore_category(
+        session, DEFAULT_ORGANIZATION_ID, entry.entity_id, entry.before
+    )
+    await activity.record(
+        session,
+        DEFAULT_ORGANIZATION_ID,
+        category.id,
+        activity.ACTION_RESTORED,
+        f'Restored "{category.name}"',
+        after=activity.category_snapshot(category),
+    )
+    await session.commit()
+    return RoleCategoryOut.model_validate(category)
 
 
 @category_router.get("/{category_id}", response_model=RoleCategoryOut)
@@ -88,11 +166,27 @@ async def get_category_endpoint(
 async def update_category_endpoint(
     category_id: uuid.UUID, body: RoleCategoryUpdate, session: AsyncSession = Depends(get_db)
 ) -> RoleCategoryOut:
+    existing = await get_category(session, DEFAULT_ORGANIZATION_ID, category_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="role category not found")
+    before = activity.category_snapshot(existing)
     category = await update_category(
         session, DEFAULT_ORGANIZATION_ID, category_id, body.model_dump(exclude_unset=True)
     )
     if category is None:
         raise HTTPException(status_code=404, detail="role category not found")
+    after = activity.category_snapshot(category)
+    summary = activity.describe_edit(before, after)
+    if summary:
+        await activity.record(
+            session,
+            DEFAULT_ORGANIZATION_ID,
+            category.id,
+            activity.ACTION_UPDATED,
+            summary,
+            before=before,
+            after=after,
+        )
     await session.commit()
     return RoleCategoryOut.model_validate(category)
 
@@ -105,9 +199,19 @@ async def update_category_endpoint(
 async def delete_category_endpoint(
     category_id: uuid.UUID, session: AsyncSession = Depends(get_db)
 ) -> None:
-    deleted = await delete_category(session, DEFAULT_ORGANIZATION_ID, category_id)
-    if not deleted:
+    existing = await get_category(session, DEFAULT_ORGANIZATION_ID, category_id)
+    if existing is None:
         raise HTTPException(status_code=404, detail="role category not found")
+    before = activity.category_snapshot(existing)
+    await delete_category(session, DEFAULT_ORGANIZATION_ID, category_id)
+    await activity.record(
+        session,
+        DEFAULT_ORGANIZATION_ID,
+        category_id,
+        activity.ACTION_DELETED,
+        f'Deleted "{before["name"]}"',
+        before=before,
+    )
     await session.commit()
 
 

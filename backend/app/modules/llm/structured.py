@@ -8,7 +8,10 @@ HTTP API with `httpx`, so it adds no dependency."""
 import asyncio
 import json
 import logging
+import re
+import time
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import TypeVar
 
 import httpx
@@ -31,6 +34,80 @@ _GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 # A short wait usually clears it; anything longer falls through to the next vendor instead.
 _GROQ_MAX_WAIT_SECONDS = 20.0
 _GROQ_ATTEMPTS = 2
+# After a 429 that gives no Retry-After, how long to leave Groq alone.
+_GROQ_DEFAULT_COOLDOWN_SECONDS = 60.0
+# Rough size of an answer, used with the prompt length to guess what a call will take from the
+# per-minute token budget (our calls send about 1,300 tokens and get about 700 back).
+_GROQ_EXPECTED_OUTPUT_TOKENS = 1024
+
+
+@dataclass
+class _GroqLimit:
+    """What Groq last told us about one model's per-minute token budget, shared by every call in
+    this process. Groq's limits are per model and per organisation, so the API and the worker (two
+    processes, one key) each learn the remaining budget from the headers of their own replies."""
+
+    cooldown_until: float = 0.0  # monotonic time; no call before this after a 429
+    remaining_tokens: int | None = None  # from x-ratelimit-remaining-tokens
+    reset_at: float = 0.0  # monotonic time when that budget refills
+
+
+_groq_limits: dict[str, _GroqLimit] = {}
+
+
+def reset_groq_limits() -> None:
+    """Forget what Groq said about its limits (tests start each case from a clean slate)."""
+    _groq_limits.clear()
+
+
+def _groq_wait_needed(model: str, estimated_tokens: int) -> float:
+    """Seconds to wait before this call may go to Groq: 0 when it can go now. Never guesses a
+    budget of its own; it only acts on what Groq said (a 429, or the tokens it says are left)."""
+    limit = _groq_limits.get(model)
+    if limit is None:
+        return 0.0
+    now = time.monotonic()
+    wait = max(0.0, limit.cooldown_until - now)
+    if (
+        limit.remaining_tokens is not None
+        and limit.remaining_tokens < estimated_tokens
+        and limit.reset_at > now
+    ):
+        wait = max(wait, limit.reset_at - now)
+    return wait
+
+
+_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)(ms|h|m|s)")
+
+
+def _groq_duration(value: str | None) -> float | None:
+    """Groq's reset headers look like "7.66s", "2m59.56s" or "120ms"."""
+    if not value:
+        return None
+    parts = _DURATION_PART.findall(value)
+    if not parts:
+        return None
+    scale = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
+    return sum(float(number) * scale[unit] for number, unit in parts)
+
+
+def _learn_groq_limits(model: str, resp: httpx.Response) -> None:
+    """Remember what this reply says about the budget, so the next call does not go in blind."""
+    limit = _groq_limits.setdefault(model, _GroqLimit())
+    now = time.monotonic()
+    remaining = resp.headers.get("x-ratelimit-remaining-tokens")
+    reset = _groq_duration(resp.headers.get("x-ratelimit-reset-tokens"))
+    if remaining is not None:
+        try:
+            limit.remaining_tokens = int(float(remaining))
+        except ValueError:
+            limit.remaining_tokens = None
+        limit.reset_at = now + (reset if reset is not None else 60.0)
+    if resp.status_code == 429:
+        wait = _retry_after_seconds(resp, cap=None)
+        if wait is None:
+            wait = reset if reset is not None else _GROQ_DEFAULT_COOLDOWN_SECONDS
+        limit.cooldown_until = max(limit.cooldown_until, now + wait)
 
 
 class LLMError(RuntimeError):
@@ -77,15 +154,31 @@ class GroqStructuredLLM(StructuredLLM):
             "messages": [{"role": "user", "content": full_prompt}],
         }
         headers = {"Authorization": f"Bearer {self._api_key}"}
+        # G8: never send a call Groq has already said it will refuse. A short wait is waited out;
+        # a longer one skips Groq without a request, and the chain moves on to the next vendor.
+        estimated = len(full_prompt) // 4 + _GROQ_EXPECTED_OUTPUT_TOKENS
+        wait = _groq_wait_needed(self._model, estimated)
+        if wait > _GROQ_MAX_WAIT_SECONDS:
+            raise LLMError(
+                f"Groq skipped: its per-minute limit for {self._model} refills in {wait:.0f}s "
+                "(no request sent)"
+            )
+        if wait > 0:
+            await asyncio.sleep(wait)
         try:
             for attempt in range(_GROQ_ATTEMPTS):
                 begin = started()
                 async with httpx.AsyncClient(timeout=self._timeout) as client:
                     resp = await client.post(_GROQ_URL, headers=headers, json=body)
                 await _meter_groq(self._model, resp, begin)
-                wait = _retry_after_seconds(resp)
-                if resp.status_code == 429 and attempt + 1 < _GROQ_ATTEMPTS and wait is not None:
-                    await asyncio.sleep(wait)
+                _learn_groq_limits(self._model, resp)
+                retry_after = _retry_after_seconds(resp)
+                if (
+                    resp.status_code == 429
+                    and attempt + 1 < _GROQ_ATTEMPTS
+                    and retry_after is not None
+                ):
+                    await asyncio.sleep(retry_after)
                     continue
                 break
             resp.raise_for_status()
@@ -129,13 +222,17 @@ async def _meter_groq(model: str, resp: httpx.Response, begin: float) -> None:
     )
 
 
-def _retry_after_seconds(resp: httpx.Response) -> float | None:
-    """How long Groq asks us to wait, when that is short enough to be worth waiting for."""
+def _retry_after_seconds(
+    resp: httpx.Response, cap: float | None = _GROQ_MAX_WAIT_SECONDS
+) -> float | None:
+    """How long Groq asks us to wait; with a cap, only when that is short enough to wait for."""
     try:
         seconds = float(resp.headers.get("retry-after", ""))
     except ValueError:
         return None
-    return seconds if 0 <= seconds <= _GROQ_MAX_WAIT_SECONDS else None
+    if seconds < 0 or (cap is not None and seconds > cap):
+        return None
+    return seconds
 
 
 class GeminiStructuredLLM(StructuredLLM):

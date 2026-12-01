@@ -50,7 +50,15 @@ intentionally minimal:
 - A `jobs` table in Postgres: one row per unit of work, with a status column
   (`pending` / `running` / `done` / `failed`), a progress field and a result/error field.
 - A single worker process (`python -m app.modules.jobs.worker`) that polls the table for pending
-  rows and runs the handler registered for the job type (`_HANDLERS` in `jobs/worker.py`).
+  rows and runs the handler registered for the job type (`_HANDLERS` in `jobs/worker.py`). One at a
+  process is enforced by a Postgres advisory lock that dies with the process. It runs several jobs at
+  once (`WORKER_MAX_CONCURRENT_JOBS`, default 4, of which at most `WORKER_MAX_LONG_JOBS`, default 2,
+  may be long ones; `jobs/lanes.py`), so a long job never holds up a quick one, and two jobs about the
+  same company or run never run together. On a server the worker
+  runs in its scheduled mode (`--budget-seconds`, started every minute by the team's scheduler): a
+  hung or crashed run is replaced within a minute, and a new run first puts any job a dead worker left
+  `running` back in the queue (once; a job stuck twice is failed). It writes a heartbeat
+  (`service_heartbeats`) every few seconds, which the Monitor tab and the alerts read.
 - The frontend polls `GET /jobs/{id}` to show progress (for example "Checking page 62 of 87").
 - A small **scheduler loop** inside the worker checks hourly whether a scheduled task is due. Today
   it has one task: enqueue the offerings check when none has succeeded in the last 7 days and none

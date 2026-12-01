@@ -321,15 +321,28 @@ function Deactivated() {
 }
 
 function Waiting() {
+  const { message } = useAuth();
   return (
     <main
-      className="grid min-h-screen place-items-center bg-background"
+      className="grid min-h-screen place-items-center bg-background p-6"
       aria-busy="true"
     >
-      <Loader2
-        className="size-6 animate-spin text-muted-foreground motion-reduce:animate-none"
-        aria-label="Checking your sign-in"
-      />
+      <div className="flex max-w-sm flex-col items-center gap-4 text-center">
+        <Loader2
+          className="size-6 animate-spin text-muted-foreground motion-reduce:animate-none"
+          aria-label="Checking your sign-in"
+        />
+        {message && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {message}
+          </p>
+        )}
+        {message && (
+          <Button variant="outline" onClick={() => window.location.reload()}>
+            Try again now
+          </Button>
+        )}
+      </div>
     </main>
   );
 }

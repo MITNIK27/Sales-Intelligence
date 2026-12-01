@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, new_uuid
@@ -37,3 +37,19 @@ class Job(Base, TimestampMixin):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ServiceHeartbeat(Base):
+    """A running service's pulse: the worker writes its row every few seconds, so anyone can tell
+    whether it is alive and what it is doing without looking at the server. One row per service
+    name; the row is replaced, never added to. No foreign keys: it is state, not history."""
+
+    __tablename__ = "service_heartbeats"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # When this process began (a scheduled worker is a new process every minute or so).
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    pid: Mapped[int | None] = mapped_column(Integer)
+    # What it is doing: the mode, and the job it is on (id, type, since when), if any.
+    details: Mapped[dict[str, Any] | None] = mapped_column(JsonB)

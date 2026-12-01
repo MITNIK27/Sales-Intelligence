@@ -28,6 +28,9 @@ class Action(StrEnum):
     BULK_JOBS = "bulk.jobs"
     # Mark many companies "not a fit" at once.
     BULK_DISMISS = "bulk.dismiss"
+    # The Monitor tab: whether the API and the worker are running, jobs, errors and the logs. The
+    # logs can hold company and contact names, so this is not for managers or reps.
+    SYSTEM_VIEW = "system.view"
 
 
 _EVERYONE = (USER_ROLE_ADMIN, USER_ROLE_MANAGER, USER_ROLE_REP)
@@ -43,6 +46,7 @@ PERMISSIONS: dict[Action, tuple[str, ...]] = {
     Action.DOCUMENTS_DELETE: _EVERYONE,
     Action.BULK_JOBS: _EVERYONE,
     Action.BULK_DISMISS: _EVERYONE,
+    Action.SYSTEM_VIEW: (USER_ROLE_ADMIN,),
 }
 
 

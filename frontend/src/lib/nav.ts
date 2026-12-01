@@ -1,4 +1,5 @@
 import {
+  Activity,
   Compass,
   FileText,
   LayoutDashboard,
@@ -48,6 +49,12 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
         label: "User Management",
         icon: UserCog,
         action: ACTIONS.usersManage,
+      },
+      {
+        to: "/monitor",
+        label: "Monitor",
+        icon: Activity,
+        action: ACTIONS.systemView,
       },
     ],
   },

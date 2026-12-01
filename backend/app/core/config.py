@@ -9,6 +9,25 @@ class Settings(BaseSettings):
 
     env: str = "local"
     log_level: str = "INFO"
+    # Where the API and worker write their log files (the start commands send output there), and
+    # where the scheduled worker keeps its small bookkeeping file.
+    log_dir: str = "logs"
+    # Also write the API's, worker's and monitor's logs to files in `log_dir` (what the Monitor
+    # tab's Console reads). Off by default; turn on for local development. How a server starts and
+    # logs its programs is decided separately.
+    log_to_file: bool = False
+
+    # Alerts to administrators by email (the separate check in app/modules/monitor). Off until a
+    # mail server and an address are set; the in-app banner works without them.
+    alert_email_to: str = ""  # one or more addresses, separated by commas
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+    # Where the check asks whether the API answers (on the server itself, not through IIS).
+    monitor_api_url: str = "http://127.0.0.1:8007/api/v1/health"
     # Off by default — SQLAlchemy's query echo dumps every single SQL statement (often twice,
     # once as its own echo handler and once via root-logger propagation), which drowns out the
     # actual application log lines (requests, job lifecycle, errors) in the terminal. Turn on
@@ -24,6 +43,21 @@ class Settings(BaseSettings):
     # Comma-separated emails that become admins on their first sign-in without an invitation: how
     # the first admin gets in. Everyone else is invited from the Users page.
     auth_bootstrap_admins: str = ""
+
+    # Comma-separated web addresses allowed to call the API from a browser when the front end is on
+    # another hostname (CORS), e.g. "https://app.example.com". Empty: same-site only (local dev).
+    cors_allowed_origins: str = ""
+    # The interactive API pages (/docs, /redoc, /openapi.json). Handy locally; off on a server
+    # so the API's full list of endpoints is not published to anyone who finds the hostname.
+    api_docs_enabled: bool = True
+
+    @property
+    def alert_recipients(self) -> list[str]:
+        return [a.strip() for a in self.alert_email_to.split(",") if a.strip()]
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_allowed_origins.split(",") if o.strip()]
 
     @property
     def allowed_domains(self) -> list[str]:
@@ -53,6 +87,11 @@ class Settings(BaseSettings):
     db_lock_timeout_ms: int = 15_000
     db_worker_statement_timeout_ms: int = 300_000
     db_worker_lock_timeout_ms: int = 60_000
+    # How many jobs the worker runs at once, and how many of those may be long ones (a website
+    # check, a whole Market Discovery run...). The other slots stay free for quick jobs, so a long
+    # job never holds up the jobs behind it. Each running job uses a few database connections.
+    worker_max_concurrent_jobs: int = 4
+    worker_max_long_jobs: int = 2
     # A migration waits at most this long for a lock, so it fails fast instead of queueing behind
     # (and blocking) the running app.
     db_migration_lock_timeout_ms: int = 10_000

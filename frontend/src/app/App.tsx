@@ -19,6 +19,7 @@ import { ProductFormPage } from "@/features/products/ProductFormPage";
 import { ProductsListPage } from "@/features/products/ProductsListPage";
 import { QuickLookPage } from "@/features/quicklook/QuickLookPage";
 import { RoleCategoryFormPage } from "@/features/role_categories/RoleCategoryFormPage";
+import { MonitorPage } from "@/features/monitor/MonitorPage";
 import { RoleCategoryListPage } from "@/features/role_categories/RoleCategoryListPage";
 import { ProfilePage } from "@/features/users/ProfilePage";
 import { UsersPage } from "@/features/users/UsersPage";
@@ -76,6 +77,14 @@ export function App() {
             element={<RoleCategoryFormPage />}
           />
           <Route path="/profile" element={<ProfilePage />} />
+          <Route
+            path="/monitor"
+            element={
+              <RequireAction action={ACTIONS.systemView}>
+                <MonitorPage />
+              </RequireAction>
+            }
+          />
           <Route
             path="/users"
             element={

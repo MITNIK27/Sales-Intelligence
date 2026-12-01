@@ -742,7 +742,16 @@ export type OfferingProposalList = {
 export type OfferingSyncStatus = {
   running: boolean;
   job_id: string | null;
-  progress: { done?: number; total?: number } | null;
+  progress: {
+    done?: number;
+    total?: number;
+    // What the check is doing while there is no page count yet, and which part of the check.
+    detail?: string;
+    stage?: string;
+    // Running totals, so the review list can refresh as findings arrive.
+    new?: number;
+    changed?: number;
+  } | null;
   last_checked_at: string | null;
   last_result: {
     new?: number;
@@ -803,6 +812,23 @@ export type RoleCategory = {
 
 export type RoleCategoryList = {
   items: RoleCategory[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type RoleCategoryHistoryItem = {
+  id: string;
+  created_at: string;
+  action: string;
+  summary: string;
+  user_name: string;
+  // A deletion that can still be undone.
+  can_restore: boolean;
+};
+
+export type RoleCategoryHistoryList = {
+  items: RoleCategoryHistoryItem[];
   total: number;
   limit: number;
   offset: number;

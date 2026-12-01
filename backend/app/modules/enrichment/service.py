@@ -1,6 +1,6 @@
 import asyncio
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -223,6 +223,7 @@ async def _enrich_company(
     signal_provider: SignalDataProvider,
     progress_callback: ProgressCallback | None = None,
     contact_search_provider: ContactSearchProvider | None = None,
+    search_category_ids: Collection[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
     """The testable core of company enrichment — domain resolution, firmographics, contacts,
     signals. Takes providers explicitly so tests can inject mocks instead of hitting the
@@ -278,7 +279,7 @@ async def _enrich_company(
         return []
 
     titles = (
-        await load_search_titles(session, organization_id)
+        await load_search_titles(session, organization_id, search_category_ids)
         if contact_search_provider is not None
         else None
     )

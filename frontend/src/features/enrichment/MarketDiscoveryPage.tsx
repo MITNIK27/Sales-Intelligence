@@ -34,6 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { InfoTip } from "@/components/InfoTip";
 import { ProductMultiSelect } from "@/components/ProductMultiSelect";
 import { RoleCategoryMultiSelect } from "@/components/RoleCategoryMultiSelect";
+import { newRoleDescription } from "@/features/role_categories/history";
 import { FormSection } from "@/components/FormSection";
 import { MarketFitRequirements } from "@/features/enrichment/MarketFitRequirements";
 import {
@@ -235,8 +236,8 @@ export function MarketDiscoveryPage() {
     // Runs once on mount: it only consumes what the dashboard handed over.
   }, []);
 
-  useEffect(() => {
-    apiGet<RoleCategoryList>("/role-categories")
+  function loadRoleCategories() {
+    return apiGet<RoleCategoryList>("/role-categories")
       .then((list) => {
         const active = list.items.filter((c) => c.is_active);
         setActiveRoleCategoryCount(active.length);
@@ -245,6 +246,23 @@ export function MarketDiscoveryPage() {
       .catch(() => {
         // Supplementary — a failure here shouldn't block the rest of the page.
       });
+  }
+
+  // A role added from the picker: saved as a normal role category (so it is there next time and on
+  // the Role Categories page), then chosen for this search.
+  async function addRole(name: string, titles: string) {
+    const created = await apiPost<RoleCategory>("/role-categories", {
+      name,
+      description: newRoleDescription(titles),
+      is_active: true,
+      framing_style: "business",
+    });
+    await loadRoleCategories();
+    setSelectedRoleCategoryIds((current) => [...current, created.id]);
+  }
+
+  useEffect(() => {
+    void loadRoleCategories();
     apiGet<ProductList>("/products?limit=200")
       .then((list) => {
         setProducts(list.items);
@@ -386,7 +404,9 @@ export function MarketDiscoveryPage() {
   // prerequisite is missing.
   const missingSetup: string[] = [];
   if (activeRoleCategoryCount === 0)
-    missingSetup.push("no active role categories");
+    missingSetup.push(
+      "no active role categories (you can add one under People to focus on)",
+    );
   if (products !== null && products.length === 0)
     missingSetup.push("no offering to pitch");
 
@@ -652,18 +672,20 @@ export function MarketDiscoveryPage() {
                     : "Each offering is checked against every company. Each draft pitches the one that fits that company best."}
               </p>
             </div>
-            {roleCategories.length > 0 && (
+            {activeRoleCategoryCount !== null && (
               <div className="flex flex-col gap-1.5">
                 <Label className="flex items-center gap-2">
                   People to focus on
                   <InfoTip label="About people to focus on">
                     Leave this on all roles to look at everyone. Pick roles only
-                    if you want this search to concentrate on them; you still
-                    choose which contacts to confirm.
+                    if you want this search to look for those job titles; you
+                    still choose which contacts to confirm. A role you add here
+                    is saved on the Role Categories page too.
                   </InfoTip>
                 </Label>
                 <RoleCategoryMultiSelect
                   categories={roleCategories}
+                  onAdd={addRole}
                   selectedIds={new Set(selectedRoleCategoryIds)}
                   onToggle={(categoryId) =>
                     setSelectedRoleCategoryIds((current) =>

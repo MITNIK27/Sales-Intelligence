@@ -2,7 +2,9 @@
 could be a page about something InfoBeans sells? Only those are read in full by the stronger
 model, so hundreds of articles cost a handful of small calls instead of hundreds of big ones."""
 
+import asyncio
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from pydantic import BaseModel
@@ -11,6 +13,8 @@ from app.modules.llm.structured import LLMError, StructuredLLM
 from app.modules.llm.untrusted import with_untrusted_notice, wrap_untrusted
 
 BATCH_SIZE = 20
+# One batch may not take longer than this; a batch that does is left undecided and tried again.
+_BATCH_TIMEOUT_SECONDS = 120.0
 _BLURB_CHARS = 160
 
 _PROMPT = """You are screening pages from the blog of the IT services company InfoBeans. For \
@@ -56,21 +60,27 @@ def _render(pages: list[TriagePage]) -> str:
 
 
 async def triage_posts(
-    llm: StructuredLLM, pages: list[TriagePage]
+    llm: StructuredLLM,
+    pages: list[TriagePage],
+    on_batch: Callable[[int, int], Awaitable[None]] | None = None,
 ) -> tuple[list[TriagePage], list[TriagePage], list[TriagePage]]:
     """(likely offerings, screened out, undecided). A batch the model could not answer is
     returned as undecided, so it is tried again next sync rather than remembered as "no"."""
     likely: list[TriagePage] = []
     screened_out: list[TriagePage] = []
     undecided: list[TriagePage] = []
+    total_batches = -(-len(pages) // BATCH_SIZE)
     for start in range(0, len(pages), BATCH_SIZE):
         batch = pages[start : start + BATCH_SIZE]
+        if on_batch is not None:
+            await on_batch(start // BATCH_SIZE + 1, total_batches)
         try:
             prompt = with_untrusted_notice(
                 _PROMPT.format(pages=wrap_untrusted(_render(batch), "blog pages"))
             )
-            result = await llm.generate(prompt, TriageResult)
-        except LLMError:
+            async with asyncio.timeout(_BATCH_TIMEOUT_SECONDS):
+                result = await llm.generate(prompt, TriageResult)
+        except (LLMError, TimeoutError):
             undecided.extend(batch)
             continue
         picked = {n for n in result.offering_numbers if 1 <= n <= len(batch)}
