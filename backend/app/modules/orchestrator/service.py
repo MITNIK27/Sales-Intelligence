@@ -19,10 +19,11 @@ from app.modules.discovery_agent.agent import (
     CompanyDiscoveryAgentProtocol,
     get_default_discovery_agent,
 )
-from app.modules.draft.draft_generator import DraftGenerator, GeminiDraftGenerator
-from app.modules.draft.models import DRAFT_TYPE_FIRST_TOUCH
-from app.modules.draft.service import NeedsReviewError as DraftNeedsReviewError
-from app.modules.draft.service import generate_draft
+from app.modules.draft.models import DRAFT_STATUS_DISCARDED, DRAFT_TYPE_FIRST_TOUCH, Draft
+from app.modules.draft.service import CompanyNotFoundError as PitchCompanyNotFoundError
+from app.modules.draft.service import ContactNotFoundError as PitchContactNotFoundError
+from app.modules.draft.service import NeedsReviewError as PitchNeedsReviewError
+from app.modules.draft.service import ProductNotFoundError as PitchProductNotFoundError
 from app.modules.enrichment.providers.base import (
     CompanyDataProvider,
     ContactDataProvider,
@@ -39,9 +40,11 @@ from app.modules.enrichment.providers.website_scraper import WebsiteScraperProvi
 from app.modules.ingestion.market_discovery import _run_market_discovery
 from app.modules.ingestion.models import IngestionRun
 from app.modules.jobs.models import Job
+from app.modules.llm.structured import StructuredLLM, build_structured_llm
 from app.modules.opportunity.focus import offerings_for_keywords
 from app.modules.opportunity.run_stage import queue_run_area_research, queue_run_fit
 from app.modules.orchestrator.ranking_step import rank_judged_companies
+from app.modules.pitch.service import build_pitch_chain, choose_offering, open_pitch_chains
 from app.modules.qualification.qualification_generator import (
     GeminiQualificationGenerator,
     QualificationGenerator,
@@ -69,10 +72,95 @@ from app.modules.role_relevance.service import (
 ProgressCallback = Callable[..., Awaitable[None]]
 JOB_TYPE_AUTO_PIPELINE = "auto_pipeline"
 JOB_TYPE_BULK_CONFIRM = "bulk_confirm"
-STAGE_NAMES = ("Discovery & enrichment", "Qualification", "Role classification", "Drafting")
+STAGE_NAMES = (
+    "Discovery & enrichment",
+    "Qualification",
+    "Role classification",
+    "Pitches to review",
+)
 
 
 TRAIL_LENGTH = 5
+
+
+def pitch_llm() -> StructuredLLM:
+    """The model client for a pitch's need sentences: the same order the pitch endpoint uses."""
+    settings = get_settings()
+    return build_structured_llm(settings, order=settings.opportunity_llm_order)
+
+
+async def build_pitches(
+    session: AsyncSession,
+    organization_id: uuid.UUID,
+    company_id: uuid.UUID,
+    contact_ids: list[uuid.UUID],
+    product_ids: list[uuid.UUID],
+    llm: StructuredLLM,
+) -> dict[str, Any]:
+    """Build a first-touch pitch for each given contact, for a person to review; no email is
+    written here (a person approves the pitch first, G4). A contact that already has a pitch
+    waiting, or a draft that was not discarded, is left alone, so running this again spends
+    nothing. The offering is chosen by `choose_offering`. Never raises for an expected outcome."""
+    built = 0
+    errors: list[dict[str, str]] = []
+    skipped_needs_review: list[dict[str, str]] = []
+    skipped_existing: list[str] = []
+    waiting = await open_pitch_chains(session, organization_id, [company_id])
+    drafted = set(
+        (
+            await session.execute(
+                select(Draft.contact_id).where(
+                    Draft.company_id == company_id, Draft.status != DRAFT_STATUS_DISCARDED
+                )
+            )
+        ).scalars()
+    )
+    try:
+        product_id, opportunity_id = await choose_offering(
+            session, organization_id, company_id, product_ids
+        )
+    except PitchProductNotFoundError as exc:
+        return {
+            "ran": False,
+            "skipped_reason": str(exc),
+            "pitches_built": 0,
+            "errors": [],
+            "skipped_needs_review": [],
+            "skipped_existing": [],
+        }
+    for contact_id in contact_ids:
+        if contact_id in waiting or contact_id in drafted:
+            skipped_existing.append(str(contact_id))
+            continue
+        try:
+            await build_pitch_chain(
+                session,
+                organization_id,
+                company_id,
+                contact_id,
+                product_id,
+                DRAFT_TYPE_FIRST_TOUCH,
+                llm,
+                opportunity_id=opportunity_id,
+            )
+            built += 1
+        except PitchNeedsReviewError as exc:
+            skipped_needs_review.append(
+                {"company_id": str(company_id), "contact_id": str(contact_id), "reason": str(exc)}
+            )
+        except (
+            PitchCompanyNotFoundError,
+            PitchContactNotFoundError,
+            PitchProductNotFoundError,
+        ) as exc:
+            errors.append({"contact_id": str(contact_id), "error": str(exc)})
+    return {
+        "ran": True,
+        "pitches_built": built,
+        "errors": errors,
+        "skipped_needs_review": skipped_needs_review,
+        "skipped_existing": skipped_existing,
+    }
 
 
 def _stage_callback(
@@ -117,7 +205,7 @@ async def _run_auto_pipeline(
     signal_provider: SignalDataProvider,
     qualification_generator: QualificationGenerator,
     role_relevance_generator: RoleRelevanceGenerator,
-    draft_generator: DraftGenerator,
+    llm: StructuredLLM,
     progress_callback: ProgressCallback | None = None,
     contact_search_provider: ContactSearchProvider | None = None,
 ) -> dict[str, Any]:
@@ -215,7 +303,7 @@ async def _run_auto_pipeline(
     }
     # Light fit stage: queue (never wait for) a judgment of the run's offerings per ranked company.
     # The offerings the Brief is about: the ones chosen for drafting, else the ones the searched
-    # words point to. Drafting itself still uses only what was chosen.
+    # words point to. Pitches still use only what was chosen.
     search_product_ids = [uuid.UUID(p) for p in (payload.get("product_ids") or [])] or (
         await offerings_for_keywords(
             session,
@@ -283,7 +371,7 @@ async def _run_auto_pipeline(
 
     # Stage 3: role classification — capped set only, to bound Gemini calls on a broad prompt.
     # A company still flagged `needs_review` (unconfirmed discovery hit, listicle-shaped name,
-    # etc.) is skipped here rather than classified — see `classify_and_draft_company`'s docstring
+    # etc.) is skipped here rather than classified — see `classify_and_pitch_company`'s docstring
     # for why this must never be silently bypassed on the road to a customer-facing draft.
     primary_by_company: dict[uuid.UUID, list[uuid.UUID]] = {}
     # Optional focus chosen when the run was started; none means every matched role is a target.
@@ -335,52 +423,48 @@ async def _run_auto_pipeline(
             "skipped_needs_review": role_skipped_needs_review,
         }
     await session.commit()
-    stage_four = _stage_callback(progress_callback, 4, trail)
-    if stage_four:
-        await stage_four(0, 1, detail="People sorted. Drafts are written when you choose someone")
-
-    # Stage 4: drafting — only the primary-target contacts identified above. A contact still
-    # flagged `needs_review` (e.g. a company that's fine but one scraped/searched contact isn't)
-    # is skipped independently of the company-level gate above.
+    # Stage 4: a pitch to review for each primary-target contact identified above, never an email:
+    # a person approves the pitch and only then is an email written (G4). A contact still flagged
+    # `needs_review` (a company that is fine but one searched contact is not) is skipped
+    # independently of the company-level gate above.
     product_ids = [uuid.UUID(p) for p in (payload.get("product_ids") or [])]
     total_primary = sum(len(v) for v in primary_by_company.values())
     if not product_ids:
-        draft_result: dict[str, Any] = {"ran": False, "skipped_reason": "no product specified"}
+        pitch_result: dict[str, Any] = {"ran": False, "skipped_reason": "no product specified"}
     elif total_primary == 0:
-        draft_result = {"ran": False, "skipped_reason": "no primary-target contacts identified"}
+        pitch_result = {"ran": False, "skipped_reason": "no primary-target contacts identified"}
     else:
-        generated = 0
-        draft_errors: list[dict[str, str]] = []
-        draft_skipped_needs_review: list[dict[str, str]] = []
-        for company_id, contact_ids in primary_by_company.items():
-            for contact_id in contact_ids:
-                try:
-                    await generate_draft(
-                        session,
-                        job.organization_id,
-                        company_id,
-                        contact_id,
-                        product_ids,
-                        DRAFT_TYPE_FIRST_TOUCH,
-                        draft_generator,
-                    )
-                    generated += 1
-                except DraftNeedsReviewError as exc:
-                    draft_skipped_needs_review.append(
-                        {
-                            "company_id": str(company_id),
-                            "contact_id": str(contact_id),
-                            "reason": str(exc),
-                        }
-                    )
-                except GeminiClientError as exc:
-                    draft_errors.append({"contact_id": str(contact_id), "error": str(exc)})
-        draft_result = {
+        pitch_result = {
             "ran": True,
-            "drafts_generated": generated,
-            "errors": draft_errors,
-            "skipped_needs_review": draft_skipped_needs_review,
+            "pitches_built": 0,
+            "errors": [],
+            "skipped_needs_review": [],
+            "skipped_existing": [],
         }
+        companies_with_people = [(c, ids) for c, ids in primary_by_company.items() if ids]
+        for position, (company_id, contact_ids) in enumerate(companies_with_people, start=1):
+            stage_four = _stage_callback(progress_callback, 4, trail)
+            if stage_four:
+                await stage_four(
+                    position - 1,
+                    len(companies_with_people),
+                    detail=(
+                        f"Building pitches to review at {company_names.get(company_id, 'company')}"
+                        f" ({position} of {len(companies_with_people)})"
+                    ),
+                )
+            built = await build_pitches(
+                session, job.organization_id, company_id, contact_ids, product_ids, llm
+            )
+            if not built["ran"]:
+                pitch_result["errors"].append(
+                    {"company_id": str(company_id), "error": built["skipped_reason"]}
+                )
+                continue
+            pitch_result["pitches_built"] += built["pitches_built"]
+            for key in ("errors", "skipped_needs_review", "skipped_existing"):
+                pitch_result[key].extend(built[key])
+            await session.commit()  # each company's pitches are kept even if a later one fails
     if progress_callback:
         await progress_callback(4, 4, stage=4, stage_name=STAGE_NAMES[3], detail="Done")
 
@@ -389,31 +473,31 @@ async def _run_auto_pipeline(
         "qualification": qualification_result,
         "ranking": ranking_result,
         "role_classification": role_result,
-        "drafting": draft_result,
+        "pitching": pitch_result,
         "capped": was_capped,
         "needs_review_summary": {
             "companies_skipped_at_role_classification": len(
                 role_result.get("skipped_needs_review", [])
             ),
-            "contacts_skipped_at_drafting": len(draft_result.get("skipped_needs_review", [])),
+            "contacts_skipped_at_pitching": len(pitch_result.get("skipped_needs_review", [])),
         },
     }
 
 
-async def classify_and_draft_company(
+async def classify_and_pitch_company(
     session: AsyncSession,
     organization_id: uuid.UUID,
     company_id: uuid.UUID,
     role_relevance_generator: RoleRelevanceGenerator,
-    draft_generator: DraftGenerator,
+    llm: StructuredLLM,
     product_ids: list[uuid.UUID],
 ) -> dict[str, Any]:
-    """The single-company equivalent of stages 3+4 above — classify roles, then draft to any
-    primary-target contacts found. This is what `POST /companies/{id}/confirm` calls right after
-    clearing `needs_review`, so confirming a company also resumes its pipeline in one action
-    rather than leaving a rep to separately trigger classification and drafting by hand. Never
-    raises — every expected outcome (skip, error) is returned as data, same convention as
-    `_run_auto_pipeline`'s stage results."""
+    """The single-company equivalent of stages 3+4 above — classify roles, then build a pitch to
+    review for each primary-target contact found. This is what `POST /companies/{id}/confirm` calls
+    right after clearing `needs_review`, so confirming a company also resumes its pipeline in one
+    action. No email is written until a person approves a pitch. Never raises — every expected
+    outcome (skip, error) is returned as data, same convention as `_run_auto_pipeline`'s stage
+    results."""
     try:
         await run_role_relevance_check(
             session, organization_id, company_id, role_relevance_generator
@@ -421,12 +505,12 @@ async def classify_and_draft_company(
     except CompanyNeedsReviewError as exc:
         return {
             "role_classification": {"ran": False, "skipped_reason": str(exc)},
-            "drafting": {"ran": False, "skipped_reason": "role classification did not run"},
+            "pitching": {"ran": False, "skipped_reason": "role classification did not run"},
         }
     except (CompanyNotFoundError, NoContactsError, GeminiClientError) as exc:
         return {
             "role_classification": {"ran": False, "error": str(exc)},
-            "drafting": {"ran": False, "skipped_reason": "role classification did not run"},
+            "pitching": {"ran": False, "skipped_reason": "role classification did not run"},
         }
 
     latest = await list_latest_role_relevance(session, organization_id, company_id)
@@ -438,41 +522,18 @@ async def classify_and_draft_company(
     if not product_ids:
         return {
             "role_classification": role_result,
-            "drafting": {"ran": False, "skipped_reason": "no product specified"},
+            "pitching": {"ran": False, "skipped_reason": "no product specified"},
         }
     if not primary_contact_ids:
         return {
             "role_classification": role_result,
-            "drafting": {"ran": False, "skipped_reason": "no primary-target contacts identified"},
+            "pitching": {"ran": False, "skipped_reason": "no primary-target contacts identified"},
         }
-
-    generated = 0
-    draft_errors: list[dict[str, str]] = []
-    skipped: list[dict[str, str]] = []
-    for contact_id in primary_contact_ids:
-        try:
-            await generate_draft(
-                session,
-                organization_id,
-                company_id,
-                contact_id,
-                product_ids,
-                DRAFT_TYPE_FIRST_TOUCH,
-                draft_generator,
-            )
-            generated += 1
-        except DraftNeedsReviewError as exc:
-            skipped.append({"contact_id": str(contact_id), "reason": str(exc)})
-        except GeminiClientError as exc:
-            draft_errors.append({"contact_id": str(contact_id), "error": str(exc)})
     return {
         "role_classification": role_result,
-        "drafting": {
-            "ran": True,
-            "drafts_generated": generated,
-            "errors": draft_errors,
-            "skipped_needs_review": skipped,
-        },
+        "pitching": await build_pitches(
+            session, organization_id, company_id, primary_contact_ids, product_ids, llm
+        ),
     }
 
 
@@ -483,17 +544,17 @@ async def _run_bulk_confirm(
     contact_ids: list[uuid.UUID],
     product_ids: list[uuid.UUID],
     role_relevance_generator: RoleRelevanceGenerator,
-    draft_generator: DraftGenerator,
+    llm: StructuredLLM,
     progress_callback: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Clears `needs_review` on every given company/contact id in one batch — the bulk
     equivalent of the one-at-a-time `POST /companies/{id}/confirm` and
     `POST /contacts/{id}/confirm`, for a rep clearing an entire Needs Review queue rather than
-    clicking through each entry. Each confirmed company also resumes role classification/drafting
-    exactly like the single-company confirm endpoint does (`classify_and_draft_company`), so
-    bulk-confirming has the same downstream effect as confirming one company at a time — just
-    batched. Confirming a contact only clears its flag (matching the single-contact endpoint,
-    which doesn't draft on its own since drafting is triggered per-contact independently)."""
+    clicking through each entry. Each confirmed company also resumes role classification and
+    builds pitches to review exactly like the single-company confirm endpoint does
+    (`classify_and_pitch_company`), so bulk-confirming has the same downstream effect as
+    confirming one company at a time — just batched. Confirming a contact only clears its flag
+    (matching the single-contact endpoint; a person builds that contact's pitch)."""
     total = (len(company_ids) + len(contact_ids)) or 1
     done = 0
     companies_confirmed = 0
@@ -504,12 +565,12 @@ async def _run_bulk_confirm(
             company_results.append({"company_id": str(company_id), "error": "company not found"})
         else:
             companies_confirmed += 1
-            resumed = await classify_and_draft_company(
+            resumed = await classify_and_pitch_company(
                 session,
                 organization_id,
                 company_id,
                 role_relevance_generator,
-                draft_generator,
+                llm,
                 product_ids,
             )
             company_results.append({"company_id": str(company_id), **resumed})
@@ -550,7 +611,7 @@ async def run_bulk_confirm_job(
         contact_ids,
         product_ids,
         GeminiRoleRelevanceGenerator(settings),
-        GeminiDraftGenerator(settings),
+        pitch_llm(),
         progress_callback,
     )
 
@@ -579,7 +640,7 @@ async def run_auto_pipeline_job(
             providers.signals,
             GeminiQualificationGenerator(settings),
             GeminiRoleRelevanceGenerator(settings),
-            GeminiDraftGenerator(settings),
+            pitch_llm(),
             progress_callback,
             contact_search_provider,
         )

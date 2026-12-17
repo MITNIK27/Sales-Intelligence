@@ -40,6 +40,20 @@ def _squash(text: str) -> str:
     return re.sub(r"[\s,]", "", text.lower())
 
 
+def claims_in(text: str) -> list[str]:
+    """Every figure and past-work phrase in `text`, each once, as written. For text that should hold
+    none at all, such as a writing template (a shape for an email, not its content)."""
+    found: list[str] = []
+    seen: set[str] = set()
+    for pattern in [*_FIGURES, *_PHRASES]:
+        for match in pattern.finditer(text):
+            claim = match.group(0).strip()
+            if claim.lower() not in seen:
+                seen.add(claim.lower())
+                found.append(claim)
+    return found
+
+
 def find_unsupported_claims(text: str, allowed: Iterable[str | None]) -> list[str]:
     """Short, human-readable flags for each figure or past-work claim in `text` that does not
     appear in `allowed` (the research, offering description and earlier emails the draft had)."""

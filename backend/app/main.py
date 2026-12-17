@@ -19,6 +19,8 @@ from app.api.v1.offerings import router as offerings_router
 from app.api.v1.opportunities import company_router as opportunity_company_router
 from app.api.v1.opportunities import router as opportunities_router
 from app.api.v1.outreach import router as outreach_router
+from app.api.v1.pitch import company_router as pitch_company_router
+from app.api.v1.pitch import router as pitch_router
 from app.api.v1.products import router as products_router
 from app.api.v1.qualification import check_router as qualification_check_router
 from app.api.v1.qualification import company_router as qualification_company_router
@@ -27,6 +29,7 @@ from app.api.v1.recommendations import router as recommendations_router
 from app.api.v1.role_relevance import category_router as role_category_router
 from app.api.v1.role_relevance import company_router as role_relevance_company_router
 from app.api.v1.usage import router as usage_router
+from app.api.v1.writing import router as writing_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db import models as _models  # noqa: F401 - registers all models with SQLAlchemy
@@ -81,6 +84,8 @@ for router in (
     market_discovery_router,
     monitor_router,
     outreach_router,
+    pitch_company_router,
+    pitch_router,
     offerings_router,  # before products: /products/sync
     opportunities_router,
     opportunity_company_router,
@@ -91,5 +96,6 @@ for router in (
     recommendations_router,
     role_category_router,
     role_relevance_company_router,
+    writing_router,
 ):
     app.include_router(router, prefix="/api/v1", dependencies=_SIGNED_IN)

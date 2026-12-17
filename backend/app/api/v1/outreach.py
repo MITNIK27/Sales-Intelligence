@@ -47,6 +47,8 @@ async def log_outreach_activity_endpoint(
             occurred_at=body.occurred_at,
             outcome=body.outcome,
             follow_up_in_business_days=body.follow_up_in_business_days,
+            draft_subject=body.draft_subject,
+            draft_body=body.draft_body,
         )
     except (ContactNotFoundError, DraftNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

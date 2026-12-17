@@ -56,3 +56,5 @@ docs/marketing/
 release/
 # Server settings and passwords for deploys (infra/windows/make-production-env.ps1)
 deploy-secrets/
+# Separate Expona project folder, kept out of this repository
+/expona3-develop/

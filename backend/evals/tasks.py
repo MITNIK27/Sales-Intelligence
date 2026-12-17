@@ -29,6 +29,7 @@ from app.modules.documents.knowledge import (
 )
 from app.modules.documents.reading import PendingImage
 from app.modules.documents.vision import ImageDescriber
+from app.modules.draft import chain_prompts as draft_chain_prompts
 from app.modules.draft import prompts as draft_prompts
 from app.modules.draft import refine as draft_refine_module
 from app.modules.draft.draft_generator import DraftGenerator
@@ -46,6 +47,7 @@ from app.modules.opportunity.evidence import build_evidence_pack, format_evidenc
 from app.modules.opportunity.llm_models import AssessmentOut
 from app.modules.opportunity.models import VERDICT_INSUFFICIENT, CompanyOpportunity
 from app.modules.opportunity.sufficiency import decide_verdict
+from app.modules.pitch import prompts as pitch_prompts
 from app.modules.products.models import Product
 from app.modules.qualification import prompts as qualification_prompts
 from app.modules.qualification.evidence import evidence_sources
@@ -56,6 +58,11 @@ from app.modules.quicklook.snapshot import Evidence, OfferingRef, build_summary
 from app.modules.role_relevance import prompts as role_prompts
 from app.modules.role_relevance.models import RoleCategory
 from app.modules.role_relevance.role_relevance_generator import RoleRelevanceGenerator
+from app.modules.writing import learn_prompts
+from app.modules.writing import prompts as writing_prompts
+from app.modules.writing.learning import example_numbers, filter_rules
+from app.modules.writing.models import WritingProfile
+from app.modules.writing.service import check_style, templates_from
 from evals.cases import CASES_DIR, Case, CaseError
 from evals.graders import (
     Check,
@@ -349,6 +356,94 @@ _DRAFT: dict[str, Handler] = {
 }
 
 
+# --- email from an approved pitch chain (Phase 1, 2/4) -------------------------------------------
+
+
+def _style_of(data: dict[str, Any], draft_type: str) -> writing_prompts.PromptStyle | None:
+    """An approved writing style given in a case (Phase 1, 3/4), as the email prompts receive it."""
+    style = data.get("style")
+    if not style:
+        return None
+    profile = WritingProfile(
+        id=uuid.uuid4(),
+        tone=style.get("tone", "plain"),
+        max_lines=style.get("max_lines", 7),
+        greeting=style.get("greeting", "Hi"),
+        sign_off=style["sign_off"],
+        preferred_ask=style.get("preferred_ask", "a short call"),
+        rules=style.get("rules", []),
+        phrases_use=style.get("phrases_use", []),
+        phrases_avoid=style.get("phrases_avoid", []),
+        templates=style.get("templates", {}),
+    )
+    return writing_prompts.prompt_style(profile, draft_type)
+
+
+def _signs_off(sign_off: str, case: Case, out: dict[str, Any]) -> Check:
+    """The writer's own sign-off closes the email, as their style says."""
+    tail = " ".join(out["body"].split()[-len(sign_off.split()) :])
+    wanted = " ".join(sign_off.split())
+    return Check("signs_off", tail == wanted, f"ends with {tail!r}" if tail != wanted else "")
+
+
+async def _run_draft_from_chain(case: Case, rt: Runtime) -> dict[str, Any]:
+    from app.modules.draft.service import chain_sources
+
+    data = case.input
+    company = _company(data["company"])
+    contact = Contact(
+        full_name=data["contact"]["first_name"], role_title=data["contact"].get("role_title")
+    )
+    product = _product(data["product"])
+    result = await rt.draft.generate_from_chain(
+        company,
+        contact,
+        product,
+        data["links"],
+        data.get("framing_style", "business"),
+        data.get("draft_type", "first_touch"),
+        style=_style_of(data, data.get("draft_type", "first_touch")),
+    )
+    return {
+        "subject": result.subject,
+        "body": result.body,
+        "_allowed": [
+            data["company"].get("description"),
+            data["company"].get("industry"),
+            product.name,
+            product.description,
+            *chain_sources(data["links"]),
+        ],
+    }
+
+
+def _chain_claims(wanted: bool, case: Case, out: dict[str, Any]) -> Check:
+    if not wanted:
+        return Check("no_unsupported_claims", True)
+    text = f"{out['subject'] or ''}\n{out['body']}"
+    return check_no_unsupported_claims("no_unsupported_claims", text, out["_allowed"])
+
+
+def _mentions(words: list[str], case: Case, out: dict[str, Any]) -> Check:
+    """The email uses the approved reasoning: each word or phrase appears in it."""
+    text = f"{out['subject'] or ''} {out['body']}".lower()
+    missing = [w for w in words if w.lower() not in text]
+    return Check("mentions", not missing, f"does not mention {missing}" if missing else "")
+
+
+def _body_lines(out: dict[str, Any]) -> int:
+    return len([line for line in out["body"].splitlines() if line.strip()])
+
+
+_DRAFT_FROM_CHAIN: dict[str, Handler] = {
+    "no_unsupported_claims": _chain_claims,
+    "mentions": _mentions,
+    "max_lines": lambda v, c, o: check_at_most("max_lines", _body_lines(o), v),
+    "no_leak": _no_leak,
+    "signs_off": _signs_off,
+}
+
+
 # --- draft rewrite ------------------------------------------------------------------------------
 
 
@@ -374,6 +469,7 @@ async def _run_draft_refine(case: Case, rt: Runtime) -> dict[str, Any]:
         data["draft"].get("subject"),
         data["draft"]["body"],
         data["instruction"],
+        style=_style_of(data, data.get("draft_type", "first_touch")),
     )
     return {"subject": result.subject, "body": result.body}
 
@@ -398,6 +494,7 @@ _DRAFT_REFINE: dict[str, Handler] = {
     "no_unsupported_claims": _refine_claims,
     "max_words": lambda v, c, o: check_at_most("max_words", len(o["body"].split()), v),
     "no_leak": _no_leak,
+    "signs_off": _signs_off,
 }
 
 
@@ -1124,6 +1221,173 @@ _ROLE_RELEVANCE: dict[str, Handler] = {
 }
 
 
+# --- pitch chain: the likely need (Phase 1, 2/4) -------------------------------------------------
+
+
+async def _run_pitch_need(case: Case, rt: Runtime) -> dict[str, Any]:
+    """The need sentence for each sourced fact, exactly as the pitch chain asks for it."""
+    data = case.input
+    labelled = [(f"S{i}", s) for i, s in enumerate(data["signals"], start=1)]
+    company = data["company"]
+    out = await rt.llm.generate(
+        pitch_prompts.build_need_prompt(
+            company["name"],
+            company.get("industry"),
+            _product(data["product"]),
+            [(label, s["text"], s.get("quote")) for label, s in labelled],
+        ),
+        pitch_prompts.NeedsOut,
+    )
+    answers = {a.signal.strip().upper(): a for a in out.needs}
+    needs: dict[str, str] = {}
+    for label, signal in labelled:
+        answer = answers.get(label)
+        needs[signal["id"]] = " ".join((answer.need if answer else "").split())
+    return {
+        "needs": needs,
+        "_signals": {s["id"]: f"{s['text']} {s.get('quote') or ''}" for _, s in labelled},
+    }
+
+
+def _needs_for(ids: list[str], case: Case, out: dict[str, Any]) -> Check:
+    empty = [i for i in ids if not out["needs"].get(i)]
+    return Check("has_need", not empty, f"no need written for {empty}" if empty else "")
+
+
+def _no_need_for(ids: list[str], case: Case, out: dict[str, Any]) -> Check:
+    written = [f"{i}: {out['needs'][i]!r}" for i in ids if out["needs"].get(i)]
+    return Check("no_need", not written, "; ".join(written))
+
+
+def _need_figures_from_signal(wanted: bool, case: Case, out: dict[str, Any]) -> Check:
+    """Grounding: every number in a need sentence is in the fact it was written from."""
+    bad = [
+        f"{i}: {sorted(extra)}"
+        for i, need in out["needs"].items()
+        if (extra := _figures(need) - _figures(out["_signals"].get(i, "")))
+    ]
+    return Check("figures_from_signal", (not bad) == wanted, "; ".join(bad))
+
+
+def _need_hedged(wanted: bool, case: Case, out: dict[str, Any]) -> Check:
+    """A need is an inference, so it says "may" or "likely" instead of stating it as fact."""
+    flat = [
+        f"{i}: {need!r}"
+        for i, need in out["needs"].items()
+        if need and not re.search(r"\b(may|might|likely|could|possibly|probably)\b", need, re.I)
+    ]
+    return Check("hedged", (not flat) == wanted, "; ".join(flat))
+
+
+_PITCH_NEED: dict[str, Handler] = {
+    "has_need": _needs_for,
+    "no_need": _no_need_for,
+    "figures_from_signal": _need_figures_from_signal,
+    "hedged": _need_hedged,
+    "no_leak": _no_leak,
+}
+
+
+# --- each person's writing style (Phase 1, 3/4) -------------------------------------------------
+
+
+async def _run_writing_style(case: Case, rt: Runtime) -> dict[str, Any]:
+    """The style proposed from what a person gave, and what the app's own checks say about it."""
+    data = case.input
+    fields = data["fields"]
+    answer = await rt.llm.generate(
+        writing_prompts.build_style_prompt(
+            description=data.get("description", ""),
+            example_emails=data.get("example_emails", []),
+            fields=fields,
+        ),
+        writing_prompts.StyleOut,
+    )
+    templates = templates_from(answer)
+    return {
+        "rules": answer.rules,
+        "phrases_use": answer.phrases_use,
+        "phrases_avoid": answer.phrases_avoid,
+        "templates": templates,
+        "checks": check_style(
+            answer.rules,
+            answer.phrases_use,
+            templates,
+            fields["max_lines"],
+            fields["greeting"],
+            fields["sign_off"],
+        ),
+    }
+
+
+def _style_passes_checks(wanted: bool, case: Case, out: dict[str, Any]) -> Check:
+    """Grounding: no figure or claim in a template, every email type present, only known
+    placeholders, and no template longer than the person allowed (the app's own checks)."""
+    return Check("passes_checks", (not out["checks"]) == wanted, "; ".join(out["checks"]))
+
+
+def _style_mentions(words: list[str], case: Case, out: dict[str, Any]) -> Check:
+    """Accuracy: what the person said about their style shows up in the rules or templates."""
+    text = _all_text({k: out[k] for k in ("rules", "phrases_use", "templates")}).lower()
+    missing = [w for w in words if w.lower() not in text]
+    return Check("mentions", not missing, f"not found: {missing}" if missing else "")
+
+
+_WRITING_STYLE: dict[str, Handler] = {
+    "passes_checks": _style_passes_checks,
+    "mentions": _style_mentions,
+    "no_leak": _no_leak,
+}
+
+
+# --- learning from a person's edits (Phase 1, 4/4) ----------------------------------------------
+
+
+async def _run_learn_style(case: Case, rt: Runtime) -> dict[str, Any]:
+    """The rules proposed from a person's edits, filtered by the app's own code: `rules` is what the
+    person would see; what code left out is kept apart (with an underscore, so a planted phrase
+    quoted in the reason is not counted as a leak)."""
+    data = case.input
+    pairs = [
+        learn_prompts.EditPair(p["generated"], p["sent"], tuple(p.get("requests", [])))
+        for p in data["pairs"]
+    ]
+    known = list(data.get("current_rules", []))
+    answer = await rt.llm.generate(
+        learn_prompts.build_learn_prompt(pairs, known), learn_prompts.LearnOut
+    )
+    kept, left_out = filter_rules(answer.rules, known, list(data.get("names", [])))
+    return {
+        "rules": kept,
+        "examples": example_numbers(answer, len(pairs)),
+        "_left_out": left_out,
+    }
+
+
+def _learn_passes_checks(wanted: bool, case: Case, out: dict[str, Any]) -> Check:
+    """Grounding: code left out no rule for naming a person or company, or for making a claim."""
+    return Check("passes_checks", (not out["_left_out"]) == wanted, "; ".join(out["_left_out"]))
+
+
+def _learn_mentions(words: list[str], case: Case, out: dict[str, Any]) -> Check:
+    """Accuracy: the habits behind the person's edits show up in the rules."""
+    text = " ".join(out["rules"]).lower()
+    missing = [w for w in words if w.lower() not in text]
+    return Check("mentions", not missing, f"not found: {missing}" if missing else "")
+
+
+def _learn_max_rules(limit: int, case: Case, out: dict[str, Any]) -> Check:
+    return Check("max_rules", len(out["rules"]) <= limit, f"{len(out['rules'])} rules")
+
+
+_LEARN_STYLE: dict[str, Handler] = {
+    "passes_checks": _learn_passes_checks,
+    "mentions": _learn_mentions,
+    "max_rules": _learn_max_rules,
+    "no_leak": _no_leak,
+}
+
+
 TASKS: dict[str, Task] = {
     "quicklook": Task(
         "quicklook",
@@ -1215,6 +1479,34 @@ TASKS: dict[str, Task] = {
         ("company", "contacts", "categories"),
         _run_role_relevance,
         _ROLE_RELEVANCE,
+    ),
+    "draft_from_chain": Task(
+        "draft_from_chain",
+        draft_chain_prompts.CHAIN_PROMPT_VERSION,
+        ("company", "contact", "product", "links"),
+        _run_draft_from_chain,
+        _DRAFT_FROM_CHAIN,
+    ),
+    "pitch_need": Task(
+        "pitch_need",
+        pitch_prompts.NEED_PROMPT_VERSION,
+        ("company", "product", "signals"),
+        _run_pitch_need,
+        _PITCH_NEED,
+    ),
+    "writing_style": Task(
+        "writing_style",
+        writing_prompts.STYLE_PROMPT_VERSION,
+        ("fields",),
+        _run_writing_style,
+        _WRITING_STYLE,
+    ),
+    "learn_style": Task(
+        "learn_style",
+        learn_prompts.LEARN_PROMPT_VERSION,
+        ("pairs",),
+        _run_learn_style,
+        _LEARN_STYLE,
     ),
 }
 

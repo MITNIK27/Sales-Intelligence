@@ -1,7 +1,12 @@
 # ADR 0008: Outreach Draft Generation — Mutable Drafts, Explicit Framing, Grounded via Recommendation
 
-**Status:** accepted
+**Status:** accepted; amended by [ADR 0018](0018-pitch-chain.md) on 2026-12-11
 **Date:** 2026-09-11
+
+> **Amended 2026-12-11:** a draft now records who asked for it, the AI's original text
+> (`generated_*`, never overwritten) and the text that was sent (`sent_*`). From the screens an
+> email is written from an approved pitch chain (`pitch_chain_id`, its own prompt
+> `draft/chain_prompts.py`), not straight from the research. See ADR 0018.
 
 ## Context
 

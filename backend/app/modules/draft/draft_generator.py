@@ -5,6 +5,7 @@ notes), a Draft's `body` is customer-facing message copy — the prompt is expli
 about never inventing a proof point/case study it wasn't given."""
 
 from abc import ABC, abstractmethod
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -17,6 +18,7 @@ from app.modules.ai_recommendation.gemini_client import (
 from app.modules.ai_recommendation.models import Recommendation
 from app.modules.companies.models import Company
 from app.modules.contacts.models import Contact
+from app.modules.draft.chain_prompts import ChainDraftResult, build_chain_draft_prompt
 from app.modules.draft.evidence import DraftEvidence, format_evidence
 from app.modules.draft.models import DRAFT_TYPE_FIRST_TOUCH
 from app.modules.draft.prompts import (
@@ -32,6 +34,7 @@ from app.modules.draft.prompts import (
 from app.modules.draft.refine import RefineResult, build_refine_prompt
 from app.modules.llm.untrusted import with_untrusted_notice, wrap_untrusted
 from app.modules.products.models import Product
+from app.modules.writing.prompts import PromptStyle
 
 
 def first_name(full_name: str | None) -> str:
@@ -118,9 +121,26 @@ class DraftGenerator(ABC):
         subject: str | None,
         body: str,
         instruction: str,
+        grounding: str | None = None,
+        style: PromptStyle | None = None,
     ) -> RefineResult:
         """Rewrite `body` as the rep asked. A generator that cannot says so, not silently echoes."""
         raise NotImplementedError(f"{type(self).__name__} cannot rewrite drafts")
+
+    async def generate_from_chain(
+        self,
+        company: Company,
+        contact: Contact,
+        product: Product,
+        links: dict[str, Any],
+        framing_style: str,
+        draft_type: str,
+        previous_emails: list[tuple[str | None, str]] | None = None,
+        style: PromptStyle | None = None,
+    ) -> ChainDraftResult:
+        """Write the email from an approved pitch chain only (`chain_prompts.py`). The chain's proof
+        comes from our documents, so only a Gemini generator may implement this (G1)."""
+        raise NotImplementedError(f"{type(self).__name__} cannot write from a pitch chain")
 
 
 class GeminiDraftGenerator(DraftGenerator):
@@ -183,6 +203,45 @@ class GeminiDraftGenerator(DraftGenerator):
             )
         return parsed
 
+    async def generate_from_chain(
+        self,
+        company: Company,
+        contact: Contact,
+        product: Product,
+        links: dict[str, Any],
+        framing_style: str,
+        draft_type: str,
+        previous_emails: list[tuple[str | None, str]] | None = None,
+        style: PromptStyle | None = None,
+    ) -> ChainDraftResult:
+        if not self._settings.gemini_api_key:
+            raise GeminiClientError("GEMINI_API_KEY is not configured")
+        prompt = build_chain_draft_prompt(
+            contact_first_name=first_name(contact.full_name),
+            contact_role=contact.role_title,
+            company_name=company.name,
+            company_industry=company.industry,
+            offering_name=product.name,
+            offering_kind=product.kind,
+            offering_description=product.description,
+            links=links,
+            framing_style=framing_style,
+            draft_type=draft_type,
+            previous_emails=previous_emails,
+            style=style,
+        )
+        parsed = await generate_structured(
+            api_key=self._settings.gemini_api_key,
+            model=self._settings.gemini_model,
+            prompt=prompt,
+            schema=ChainDraftResult,
+            temperature=None,
+            max_output_tokens=MAX_OUTPUT_TOKENS,
+        )
+        if not parsed.body.strip():
+            raise GeminiClientError("the email came back empty")
+        return parsed
+
     async def refine(
         self,
         company: Company,
@@ -193,10 +252,12 @@ class GeminiDraftGenerator(DraftGenerator):
         subject: str | None,
         body: str,
         instruction: str,
+        grounding: str | None = None,
+        style: PromptStyle | None = None,
     ) -> RefineResult:
         if not self._settings.gemini_api_key:
             raise GeminiClientError("GEMINI_API_KEY is not configured")
-        grounding_section, _ = _format_grounding(recommendation)
+        grounding_section = grounding or _format_grounding(recommendation)[0]
         prompt = build_refine_prompt(
             company=company,
             contact_first_name=first_name(contact.full_name),
@@ -207,6 +268,7 @@ class GeminiDraftGenerator(DraftGenerator):
             current_subject=subject,
             current_body=body,
             instruction=instruction,
+            style=style,
         )
         parsed = await generate_structured(
             api_key=self._settings.gemini_api_key,

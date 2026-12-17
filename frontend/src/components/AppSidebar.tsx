@@ -1,4 +1,4 @@
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Info, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 
@@ -8,7 +8,6 @@ import { useAuth } from "@/auth/AuthProvider";
 import { ACTIONS } from "@/auth/types";
 import { Logo } from "@/components/Logo";
 import { useMonitorAlerts } from "@/features/monitor/MonitorAlerts";
-import { APP_VERSION } from "@/lib/app-meta";
 import { NAV_GROUPS } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
@@ -171,10 +170,23 @@ export function AppSidebar({
           </div>
         ))}
       </nav>
-      {!collapsed && (
-        <p className="shrink-0 border-t border-white/10 px-6 py-3 text-[11px] text-white/40">
-          Sales Intelligence · v{APP_VERSION}
-        </p>
+      {/* What SI is and how to use each page; the version is on that page and in the footer. */}
+      {!limited && (
+        <NavLink
+          to="/about"
+          title={collapsed ? "About SI" : undefined}
+          aria-label={collapsed ? "About SI" : undefined}
+          className={({ isActive }) =>
+            cn(
+              "flex shrink-0 items-center border-t border-white/10 text-sm text-white/60 transition-colors duration-200 hover:bg-white/8 hover:text-white",
+              collapsed ? "justify-center py-3" : "gap-3 px-6 py-3",
+              isActive && "bg-primary/25 font-semibold text-white",
+            )
+          }
+        >
+          <Info className={cn("shrink-0", collapsed ? "size-5" : "size-4")} />
+          {!collapsed && <span>About SI</span>}
+        </NavLink>
       )}
     </aside>
   );

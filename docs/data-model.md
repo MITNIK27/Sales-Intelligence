@@ -282,6 +282,18 @@ the draft generator actually chose to pitch for this specific company/contact, n
   (`email` — LinkedIn deferred), `subject` (nullable, email only), `body`, `status`
   (`draft` | `sent` | `discarded`), `model_used`, `prompt_version` (nullable),
   `grounding_flags` (JSON list, nullable), `created_at`, `updated_at`
+- Added 2026-12 ([ADR 0018](decisions/0018-pitch-chain.md)): `created_by_user_id` (FK users,
+  nullable: who asked for it), `generated_subject` and `generated_body` (the AI's text, set once and
+  never overwritten), `sent_subject`, `sent_body` and `sent_at` (the text on screen when it was
+  marked sent), `pitch_chain_id` (FK `pitch_chains`, nullable: the approved pitch it was written
+  from). All empty on older rows.
+- Added 2026-12 ([ADR 0019](decisions/0019-writing-style.md)): `writing_profile_id` (FK
+  `writing_profiles`, nullable, indexed: the approved style version the email or its last rewrite
+  followed; empty when the built-in style was used). Undo puts the earlier value back.
+- Added 2026-12 ([ADR 0020](decisions/0020-learning-from-edits.md)): `sent_by_user_id` (FK users,
+  nullable, indexed: who logged it as sent), `edit_share` (share of words changed from the AI's text,
+  0 to 1), `lines_added`, `lines_removed`. Worked out by code when it is marked sent; empty when the
+  AI's text is not known.
 
 `grounding_flags` holds what `draft/claims.py` found in the finished email: figures (percentages,
 money, multipliers, counts of years or clients) and past-work wording ("case study", "our clients",
@@ -289,6 +301,61 @@ money, multipliers, counts of years or clients) and past-work wording ("case stu
 offering, recommendation, research signals, earlier emails), at most five. The app shows them as
 "Check before sending". They warn and never block, are worked out when the draft is generated (not
 after a person edits it), and are empty on drafts written before the check existed.
+
+### PitchChain (table `pitch_chains`)
+The reviewed reason for one email ([ADR 0018](decisions/0018-pitch-chain.md)): for one company,
+contact, offering and email type, five links in `links` (JSONB): `signal` and `proof` as
+`{chosen, alternatives}`, `need` (`{text, verified}`), `offering` (name, kind, fit band, score,
+reasoning) and `ask` (`{text, role, edited}`). `checks` lists each gap in plain words. A person
+approves it before an email is written; swapping a link or editing the ask changes the same row
+until then, and an approved or discarded chain no longer changes.
+
+- `id`, `organization_id` (FK), `company_id` (FK), `contact_id` (FK), `product_id` (FK),
+  `company_opportunity_id` (FK, nullable), `draft_type`, `status` (`proposed` | `incomplete` |
+  `approved` | `discarded`, CHECK), `links` (JSONB), `checks` (JSONB list), `created_by_user_id`,
+  `approved_by_user_id` (FK users, nullable), `approved_at`, `model_used`, `prompt_version`
+  (nullable when no model was called), `created_at`, `updated_at`
+
+### WritingProfile (table `writing_profiles`)
+One version of a person's writing style, or of the team's default when `user_id` is empty
+([ADR 0019](decisions/0019-writing-style.md)). The model proposes it from what the person wrote; it
+is used only once approved, and the newest approved version is the one used. Only a proposal can be
+edited; restoring an earlier version copies it as a new approved version. Versions are numbered per
+person (and for the team), unique through two partial indexes.
+
+- `id`, `organization_id` (FK), `user_id` (FK users, nullable = team default), `version`, `status`
+  (`proposed` | `approved` | `discarded`, CHECK), `description`, `example_emails` (JSONB, up to 3),
+  `tone` (`plain` | `warm` | `formal`, CHECK), `max_lines` (4 to 10, CHECK), `greeting`, `sign_off`,
+  `preferred_ask`, `audience_roles` (JSONB), `rules`, `phrases_use`, `phrases_avoid` (JSONB lists),
+  `templates` (JSONB: per email type, `opening`, `body`, `closing`, `skeleton`), `checks` (JSONB:
+  problems found by code), `edited`, `based_on_version`, `change_request`, `created_by_user_id`,
+  `approved_by_user_id` (FK users), `approved_at`, `model_used`, `prompt_version`, `created_at`,
+  `updated_at`
+
+### WritingLearningSettings (table `writing_learning_settings`)
+One person's choice about learning from their edits ([ADR 0020](decisions/0020-learning-from-edits.md)).
+Off until they turn it on; only they can change it.
+
+- `id`, `organization_id` (FK), `user_id` (FK users, unique), `learn_from_edits`, `cadence`
+  (`every_5` | `weekly` | `monthly` | `manual`, CHECK), `share_for_training` (a separate consent,
+  used by nothing yet), `enabled_at`, `last_run_at`, `created_at`, `updated_at`
+
+### StyleLearningRun (table `style_learning_runs`)
+One reading of a person's recent edits: which sent drafts it read, which it suggested as examples,
+and what code left out, in plain words.
+
+- `id`, `organization_id` (FK), `user_id` (FK users), `status` (`done` | `no_edits` | `failed`,
+  CHECK), `trigger` (the cadence, or `manual`, CHECK), `draft_ids`, `example_draft_ids`, `checks`
+  (JSONB lists), `error`, `model_used`, `prompt_version` (empty when no model was called),
+  `created_at`, `updated_at`
+
+### LearnedStyleRule (table `learned_style_rules`)
+A rule proposed from a person's edits. It reaches the email prompts only once they accept it, at
+most eight at once.
+
+- `id`, `organization_id` (FK), `user_id` (FK users), `run_id` (FK `style_learning_runs`), `text`
+  (as the person kept it), `original_text` (the model's words), `status` (`proposed` | `accepted` |
+  `removed`, CHECK), `decided_at`, `model_used`, `prompt_version`, `created_at`, `updated_at`
 
 ### CompanyOpportunity
 A company seen through one business area, for example "cloud migration"; `area_key` `general` is the
@@ -439,7 +506,7 @@ wipe.
 Every table a model writes to records `model_used` and `prompt_version` (control G9, enforced by
 `governance_checks/test_ai_rows_record_model_and_prompt.py`): drafts, qualification results, role
 relevance results, recommendations, opportunity assessments, offering matches, contact relevance,
-company snapshots, offering proposals, document picture descriptions, document summaries and
+pitch chains, writing styles, learning runs, learned style rules, company snapshots, offering proposals, document picture descriptions, document summaries and
 knowledge cards. Rows written before 2026-11-04 have them empty on
 purpose, and offering proposals made from a 404 check (removals) stay empty because no model wrote
 them.
@@ -490,6 +557,12 @@ Company 1──* Draft
 Contact 1──* Draft
 Product 1──* Draft
 Recommendation 1──* Draft            (nullable — grounding, not required)
+Contact 1──* PitchChain
+PitchChain 1──* Draft                (nullable — the approved pitch an email was written from)
+User 1──* WritingProfile             (nullable user — empty for the team default)
+WritingProfile 1──* Draft            (nullable — the style version an email followed)
+User 1──1 WritingLearningSettings
+User 1──* StyleLearningRun 1──* LearnedStyleRule
 Organization 1──* CreditTransaction
 Organization 1──* Job
 Organization 1──* CompanySnapshot    (one per domain; not a Company until saved)

@@ -15,9 +15,9 @@ class ScrapeAllStarted(BaseModel):
 class BulkConfirmRequest(BaseModel):
     company_ids: list[uuid.UUID] = []
     contact_ids: list[uuid.UUID] = []
-    # Which product(s) to pitch when a bulk-confirmed company's drafting stage resumes — same
-    # optionality as the auto-pipeline's own product_ids (empty means drafting is skipped for
-    # that company, discovery/role-classification still happen).
+    # Which product(s) to pitch when a bulk-confirmed company's pitch stage resumes — same
+    # optionality as the auto-pipeline's own product_ids (empty means no pitch is built for
+    # that company; role classification still happens).
     product_ids: list[uuid.UUID] = []
 
 

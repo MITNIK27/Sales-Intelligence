@@ -193,6 +193,9 @@ export function LogOutreachActivity({
         occurred_at: when_.iso,
         urgent: mode === "sent" ? urgent : false,
         draft_id: fromDraft ? draft!.id : null,
+        // The draft as it is on screen in the draft tab: the text that was sent.
+        draft_subject: fromDraft ? (draft!.subject ?? "") : null,
+        draft_body: fromDraft ? draft!.body : null,
         outcome: mode === "reply" ? outcome : null,
         follow_up_in_business_days: waits ? waitDays : null,
       };

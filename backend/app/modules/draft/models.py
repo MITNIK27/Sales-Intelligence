@@ -1,7 +1,8 @@
 import uuid
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UpdatedAtMixin, new_uuid
@@ -70,6 +71,39 @@ class Draft(Base, TimestampMixin, UpdatedAtMixin):
     # prompt_version, saved_at}]. Kept so a rewrite can be undone and the history is auditable.
     instruction: Mapped[str | None] = mapped_column(String(600))
     revisions: Mapped[list[dict[str, Any]] | None] = mapped_column(JsonB)
+
+    # The record of what happened to it (Phase 1, 1/4). All null on drafts made before this existed:
+    # what they originally said or sent cannot be known, so nothing is guessed.
+    # Who generated it; null when nobody started the work (a scheduled run).
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    # The model's text, written once at generation; edits and rewrites never change it.
+    generated_subject: Mapped[str | None] = mapped_column(String(255))
+    generated_body: Mapped[str | None] = mapped_column(String)
+    # The text as it was when the rep logged it as sent, and when it was sent.
+    sent_subject: Mapped[str | None] = mapped_column(String(255))
+    sent_body: Mapped[str | None] = mapped_column(String)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Who logged it as sent (Phase 1, 4/4): the edits between generated and sent text are theirs.
+    sent_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    # How much of the AI's email the person changed before sending, worked out by code when it is
+    # marked sent (writing/edits.py): the share of words changed (0 to 1) and the lines added and
+    # removed. Null when the AI's text is not known (older drafts).
+    edit_share: Mapped[float | None] = mapped_column(Float)
+    lines_added: Mapped[int | None] = mapped_column(Integer)
+    lines_removed: Mapped[int | None] = mapped_column(Integer)
+    # The approved pitch chain this email was written from (Phase 1, 2/4); null for older drafts.
+    pitch_chain_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("pitch_chains.id"), index=True
+    )
+    # The approved writing style the text was last written with (Phase 1, 3/4); null when the
+    # built-in style was used, and for older drafts.
+    writing_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("writing_profiles.id"), index=True
+    )
 
     @property
     def revision_count(self) -> int:

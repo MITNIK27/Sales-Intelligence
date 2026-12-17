@@ -31,6 +31,9 @@ class Action(StrEnum):
     # The Monitor tab: whether the API and the worker are running, jobs, errors and the logs. The
     # logs can hold company and contact names, so this is not for managers or reps.
     SYSTEM_VIEW = "system.view"
+    # The team's default writing style, used by anyone who has not set their own. Everyone sets
+    # their own style; that needs no action here.
+    WRITING_DEFAULTS_MANAGE = "writing_defaults.manage"
 
 
 _EVERYONE = (USER_ROLE_ADMIN, USER_ROLE_MANAGER, USER_ROLE_REP)
@@ -47,6 +50,7 @@ PERMISSIONS: dict[Action, tuple[str, ...]] = {
     Action.BULK_JOBS: _EVERYONE,
     Action.BULK_DISMISS: _EVERYONE,
     Action.SYSTEM_VIEW: (USER_ROLE_ADMIN,),
+    Action.WRITING_DEFAULTS_MANAGE: _LEADS,
 }
 
 

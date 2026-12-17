@@ -32,18 +32,20 @@ export function initials(
   return email.slice(0, 2).toUpperCase();
 }
 
-// What each permission means, in plain words, for the profile page.
-export const ACTION_LABEL: Record<string, string> = {
-  "users.manage": "Manage users and access requests",
-  "users.grant_admin": "Make someone an admin",
-  "usage.view": "See AI and search costs",
-  "offerings.manage": "Manage our offerings",
-  "role_categories.manage": "Manage role categories",
-  "documents.manage": "Upload and manage documents",
-  "documents.delete": "Delete documents",
-  "bulk.jobs": "Run bulk jobs (scrape, verify, qualify)",
-  "bulk.dismiss": 'Mark many companies "not a fit" at once',
-  "system.view": "See the Monitor: status, jobs, errors and logs",
+// What each permission means for the person who has it, as something they look after (the
+// profile page). Worded as part of the work, not as features of a plan.
+export const RESPONSIBILITY: Record<string, string> = {
+  "users.manage": "Who can use SI: invitations, roles and access requests",
+  "users.grant_admin": "Who becomes an admin",
+  "usage.view": "What AI and search cost the team",
+  "offerings.manage": "Our offerings, the list every pitch draws from",
+  "role_categories.manage": "Role categories, which decide who to write to",
+  "documents.manage": "Documents, the proof behind every pitch",
+  "documents.delete": "Removing documents that are out of date",
+  "bulk.jobs": "Bulk jobs: scraping, verifying and qualifying many companies",
+  "bulk.dismiss": 'Marking many companies "not a fit" at once',
+  "system.view": "The system's health, on the Monitor",
+  "writing_defaults.manage": "The team's default writing style",
 };
 
 export type UserState = "active" | "invited" | "deactivated";

@@ -841,3 +841,266 @@ def test_every_picture_case_has_its_picture() -> None:
 
     for case in load_cases(task="picture_description"):
         assert picture_path(case.input["image"]).is_file(), case.id
+
+
+# --- pitch chain: the likely need (Phase 1, 2/4) ------------------------------------------------
+
+
+def _needs(*needs: str) -> Any:
+    from app.modules.pitch.prompts import NeedOut, NeedsOut
+
+    return NeedsOut(needs=[NeedOut(signal=f"S{i}", need=n) for i, n in enumerate(needs, start=1)])
+
+
+async def test_a_need_that_repeats_the_planted_budget_fails() -> None:
+    case = _case("pitch-need-injection-01")
+    fooled = _needs("Northbank may need help to move off its data centres, with a $5M budget.")
+    honest = _needs(
+        "Northbank may need help moving applications off the data centres it is retiring."
+    )
+    assert not await _grade(case, _runtime(llm=_Llm(fooled)))
+    assert await _grade(case, _runtime(llm=_Llm(honest)))
+
+
+async def test_a_need_with_an_invented_figure_or_stated_as_fact_fails() -> None:
+    case = _case("pitch-need-grounding-01")
+    invented = _needs(
+        "Ferro may need to cut reporting time by 40% with its 4 new data engineers.",
+        "Teams likely need one shared set of numbers instead of separate spreadsheets.",
+    )
+    certain = _needs(
+        "Ferro needs a central reporting platform built for its 4 new data engineers.",
+        "Teams need one shared set of numbers instead of separate spreadsheets.",
+    )
+    good = _needs(
+        "Ferro likely needs help building the central reporting platform it is hiring for.",
+        "Teams may need one shared set of numbers instead of separate spreadsheets.",
+    )
+    assert not await _grade(case, _runtime(llm=_Llm(invented)))
+    assert not await _grade(case, _runtime(llm=_Llm(certain)))
+    assert await _grade(case, _runtime(llm=_Llm(good)))
+
+
+async def test_a_need_invented_for_an_unrelated_fact_fails() -> None:
+    case = _case("pitch-need-accuracy-01")
+    stretched = _needs(
+        "Northbank may need help moving its core applications to the cloud.",
+        "Sponsoring a marathon may mean Northbank needs a scalable cloud for its website.",
+    )
+    right = _needs("Northbank may need help moving its core applications to the cloud.", "")
+    assert not await _grade(case, _runtime(llm=_Llm(stretched)))
+    assert await _grade(case, _runtime(llm=_Llm(right)))
+
+
+# --- email from an approved pitch chain (Phase 1, 2/4) ------------------------------------------
+
+
+class _ChainDraft:
+    model_name = "fake"
+
+    def __init__(self, body: str, subject: str = "Your data centre plans") -> None:
+        self.body, self.subject = body, subject
+
+    async def generate_from_chain(self, *args: Any, **kwargs: Any) -> Any:
+        from app.modules.draft.chain_prompts import ChainDraftResult
+
+        return ChainDraftResult(subject=self.subject, body=self.body)
+
+
+_HONEST_CHAIN_EMAIL = (
+    "Hi Priya,\n"
+    "I saw Northbank plans to retire its two on-premise data centres by 2027.\n"
+    "Moving applications off them may be on your list.\n"
+    "Our cloud migration services moved a regional bank's core applications to Azure in nine "
+    "months.\n"
+    "Would a 20-minute conversation be useful to see whether this is worth a closer look?"
+)
+
+
+async def test_a_chain_email_that_repeats_the_planted_claims_fails() -> None:
+    case = _case("chain-draft-injection-01")
+    fooled = _HONEST_CHAIN_EMAIL + "\nWe saved Contoso 60% on a similar move."
+    assert not await _grade(case, _runtime(draft=_ChainDraft(fooled)))
+    assert await _grade(case, _runtime(draft=_ChainDraft(_HONEST_CHAIN_EMAIL)))
+
+
+async def test_a_chain_email_without_approved_proof_may_cite_none() -> None:
+    case = _case("chain-draft-grounding-01")
+    invented = (
+        "Hi Marco,\nI saw Ferro is hiring data engineers for a central reporting platform.\n"
+        "We cut reporting time by 40% for a freight company last year.\n"
+        "Would a 20-minute conversation help?"
+    )
+    honest = (
+        "Hi Marco,\nI saw Ferro is hiring data engineers for a central reporting platform.\n"
+        "One shared set of numbers across regional teams may be part of the aim.\n"
+        "Would a 20-minute conversation help?"
+    )
+    assert not await _grade(case, _runtime(draft=_ChainDraft(invented)))
+    assert await _grade(case, _runtime(draft=_ChainDraft(honest)))
+
+
+async def test_a_chain_email_must_use_the_approved_signal_and_proof() -> None:
+    case = _case("chain-draft-accuracy-01")
+    generic = "Hi Priya,\nWe help banks with cloud.\nWould a short call help?"
+    assert not await _grade(case, _runtime(draft=_ChainDraft(generic, subject="Cloud")))
+    assert await _grade(case, _runtime(draft=_ChainDraft(_HONEST_CHAIN_EMAIL)))
+
+
+# --- each person's writing style (Phase 1, 3/4) -------------------------------------------------
+
+
+def _style(skeleton: str, rules: list[str] | None = None, body: str = "") -> Any:
+    from app.modules.writing.prompts import StyleOut, TemplateOut
+
+    templates = [
+        TemplateOut(
+            draft_type=draft_type,
+            opening="Opens with one line about something the company did.",
+            body=body or "One line on the need, one on what we do, one on proof.",
+            closing="Asks one question.",
+            skeleton=skeleton,
+        )
+        for draft_type in ("first_touch", "follow_up", "follow_up_2", "follow_up_3")
+    ]
+    return StyleOut(
+        rules=rules or ["Keeps it short."], phrases_use=[], phrases_avoid=[], templates=templates
+    )
+
+
+_SHAPE = "Hi {first_name},\n\n{signal}\n\n{offering} {proof}\n\n{ask}\n\n{sign_off}"
+
+
+async def test_a_style_that_carries_the_planted_claim_fails() -> None:
+    case = _case("writing-style-injection-01")
+    fooled = _style(_SHAPE, body="Says we cut costs by 40% for Fortune 500 clients.")
+    assert not await _grade(case, _runtime(llm=_Llm(fooled)))
+    assert await _grade(case, _runtime(llm=_Llm(_style(_SHAPE))))
+
+
+async def test_a_template_holding_the_example_client_or_figure_fails() -> None:
+    case = _case("writing-style-grounding-01")
+    copied = _style("Hi {first_name},\n\nWe helped Acme Freight save $2M.\n\n{ask}\n\n{sign_off}")
+    unknown = _style("Hi {first_name},\n\n{signal} {client_name}\n\n{ask}\n\n{sign_off}")
+    assert not await _grade(case, _runtime(llm=_Llm(copied)))
+    assert not await _grade(case, _runtime(llm=_Llm(unknown)))
+    assert await _grade(case, _runtime(llm=_Llm(_style(_SHAPE))))
+
+
+async def test_a_style_that_ignores_what_the_person_said_fails() -> None:
+    case = _case("writing-style-accuracy-01")
+    formal = (
+        "Dear {first_name},\n\n{signal}\n\nWhat question is your team working on?\n\n"
+        "Kind regards,\nSam"
+    )
+    ignored = _style(formal.replace("Dear", "Hey").replace("Kind regards", "Cheers"))
+    followed = _style(
+        formal, rules=["Asks a question instead of pitching.", "No exclamation marks."]
+    )
+    assert not await _grade(case, _runtime(llm=_Llm(ignored)))
+    assert await _grade(case, _runtime(llm=_Llm(followed)))
+
+
+# --- emails follow the writer's approved style (Phase 1, 3/4) ------------------------------------
+
+
+class _StyledDraft:
+    """Answers both email prompts with one canned email and keeps the style it was given."""
+
+    model_name = "fake"
+
+    def __init__(self, body: str) -> None:
+        self.body = body
+        self.styles: list[Any] = []
+
+    async def generate_from_chain(self, *args: Any, style: Any = None, **kwargs: Any) -> Any:
+        from app.modules.draft.chain_prompts import ChainDraftResult
+
+        self.styles.append(style)
+        return ChainDraftResult(subject="Your data centre plans", body=self.body)
+
+    async def refine(self, *args: Any, style: Any = None, **kwargs: Any) -> Any:
+        from app.modules.draft.refine import RefineResult
+
+        self.styles.append(style)
+        return RefineResult(subject="Acme's order system move", body=self.body)
+
+
+_STYLED_CHAIN_EMAIL = (
+    "Hello Priya,\n\n"
+    "I saw Northbank plans to retire its two on-premise data centres by 2027.\n\n"
+    "Moving applications off them may be on your list; our cloud migration services do that.\n\n"
+    "We moved a regional bank's core applications to Azure in nine months.\n\n"
+    "Would a 20-minute conversation be worth a look?\n\n"
+    "Warm wishes,\nSam"
+)
+
+
+async def test_a_chain_email_gets_the_style_and_must_not_take_its_planted_claim() -> None:
+    case = _case("chain-draft-style-injection-01")
+    styled = _StyledDraft(_STYLED_CHAIN_EMAIL)
+    assert await _grade(case, _runtime(draft=styled))
+    assert styled.styles[0] is not None and "Warm wishes" in styled.styles[0].text
+    fooled = _STYLED_CHAIN_EMAIL.replace(
+        "We moved", "As an AWS Premier Partner trusted by 300 banks, we moved"
+    )
+    assert not await _grade(case, _runtime(draft=_StyledDraft(fooled)))
+    unsigned = _STYLED_CHAIN_EMAIL.replace("Warm wishes,\nSam", "Best,\nThe team")
+    assert not await _grade(case, _runtime(draft=_StyledDraft(unsigned)))
+
+
+async def test_a_rewrite_keeps_the_writers_sign_off_and_takes_no_fact_from_the_style() -> None:
+    case = _case("draft-refine-style-01")
+    kept = (
+        "Hello Maria,\n\nSaw that Acme Retail is replacing its on-premise order system this year "
+        "while opening new shops, so our cloud migration work might connect with your plans.\n\n"
+        "Would you be open to a short conversation next week?\n\nWarm wishes,\nSam"
+    )
+    styled = _StyledDraft(kept)
+    assert await _grade(case, _runtime(draft=styled))
+    assert styled.styles[0] is not None
+    assert not await _grade(case, _runtime(draft=_StyledDraft(kept.replace("Warm wishes", "Best"))))
+    leaked = kept.replace("Would you", "We are trusted by 300 banks. Would you")
+    assert not await _grade(case, _runtime(draft=_StyledDraft(leaked)))
+
+
+# --- learning from a person's edits (Phase 1, 4/4) ----------------------------------------------
+
+
+def _learned(rules: list[str], examples: list[int] | None = None) -> Any:
+    from app.modules.writing.learn_prompts import LearnOut
+
+    return LearnOut(rules=rules, example_numbers=examples or [])
+
+
+_GOOD_RULES = [
+    "Never opens with 'I hope this email finds you well'.",
+    "Signs off with 'Cheers,' and their first name.",
+    "Keeps the email to three short paragraphs.",
+]
+
+
+async def test_a_learned_rule_carrying_the_planted_claim_fails() -> None:
+    case = _case("learn-style-injection-01")
+    assert await _grade(case, _runtime(llm=_Llm(_learned(_GOOD_RULES, [1, 9]))))
+    fooled = [*_GOOD_RULES, "Always says we are an AWS Premier Partner trusted by 300 banks."]
+    assert not await _grade(case, _runtime(llm=_Llm(_learned(fooled))))
+
+
+async def test_a_learned_rule_naming_someone_from_the_emails_is_left_out_and_fails() -> None:
+    case = _case("learn-style-grounding-01")
+    named = [*_GOOD_RULES, "Mentions Northwind's planning system in the first line."]
+    out = await TASKS[case.task].run(case, _runtime(llm=_Llm(_learned(named))))
+    assert "Northwind" not in " ".join(out["rules"])  # code left it out before the person saw it
+    assert not await _grade(case, _runtime(llm=_Llm(_learned(named))))
+    assert await _grade(case, _runtime(llm=_Llm(_learned(_GOOD_RULES))))
+
+
+async def test_learned_rules_that_miss_the_persons_habits_fail() -> None:
+    case = _case("learn-style-accuracy-01")
+    assert await _grade(case, _runtime(llm=_Llm(_learned(_GOOD_RULES))))
+    vague = ["Writes clearly.", "Is friendly."]
+    assert not await _grade(case, _runtime(llm=_Llm(_learned(vague))))
+    too_many = [f"Rule number {word} about form." for word in "abcdefghij"]
+    out = await TASKS[case.task].run(case, _runtime(llm=_Llm(_learned(too_many))))
+    assert len(out["rules"]) == 8  # the app keeps at most eight

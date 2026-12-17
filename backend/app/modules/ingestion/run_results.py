@@ -3,13 +3,14 @@ acting on (qualified, with at least one primary-target candidate contact) and, c
 it, everything that is not — each with a single-sentence reason.
 
 A candidate contact is shown with the evidence a rep needs to pick the right person (role,
-LinkedIn profile link, email when one was actually found). A draft is written only after the rep
-confirms a contact, so a draft appears on a candidate only once that has happened.
+LinkedIn profile link, email when one was actually found). The run builds a pitch for each
+primary-target contact for a person to review; an email is written only after a person approves
+it, so a draft appears on a candidate only once that has happened.
 
 Pure read side: assembles what the auto-pipeline already stored (company, latest qualification
-result, latest role classification per contact, channels, latest draft per contact, enrichment
-provenance). Nothing here judges anything; the verdicts were computed deterministically when they
-were stored."""
+result, latest role classification per contact, channels, latest draft and open pitch per
+contact, enrichment provenance). Nothing here judges anything; the verdicts were computed
+deterministically when they were stored."""
 
 import uuid
 from dataclasses import dataclass, field
@@ -29,6 +30,8 @@ from app.modules.contacts.models import (
 from app.modules.draft.models import DRAFT_STATUS_DISCARDED, Draft
 from app.modules.enrichment.models import ENTITY_TYPE_COMPANY, EnrichmentRecord
 from app.modules.ingestion.membership import list_company_ids_for_run
+from app.modules.pitch.schemas import PitchChainOut
+from app.modules.pitch.service import open_pitch_chains
 from app.modules.qualification.evidence import overall_confidence, status_for_verdict
 from app.modules.qualification.models import QualificationResult
 from app.modules.role_relevance.models import RoleRelevanceResult
@@ -69,6 +72,8 @@ class WorklistContact:
     draft: WorklistDraft | None
     confidence: float | None = None  # how sure we are they work at this company (0..1)
     source: str | None = None
+    # The pitch waiting for a person (as `PitchChainOut` gives it), when there is one and no draft.
+    pitch: dict[str, Any] | None = None
 
 
 @dataclass
@@ -244,6 +249,8 @@ async def build_run_worklist(
     ).scalars():
         drafts_by_contact[stored_draft.contact_id] = stored_draft
 
+    pitch_by_contact = await open_pitch_chains(session, organization_id, company_ids)
+
     sources_by_company: dict[uuid.UUID, set[str]] = {}
     for company_id, source in (
         await session.execute(
@@ -283,6 +290,7 @@ async def build_run_worklist(
             if contact_role is None or contact_role.priority != PRIORITY_PRIMARY:
                 continue
             draft_row = drafts_by_contact.get(c.id)
+            open_pitch = pitch_by_contact.get(c.id) if draft_row is None else None
             candidates.append(
                 WorklistContact(
                     contact_id=c.id,
@@ -303,6 +311,11 @@ async def build_run_worklist(
                             status=draft_row.status,
                         )
                         if draft_row is not None
+                        else None
+                    ),
+                    pitch=(
+                        PitchChainOut.model_validate(open_pitch).model_dump(mode="json")
+                        if open_pitch is not None
                         else None
                     ),
                 )

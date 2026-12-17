@@ -118,3 +118,19 @@ async def test_passages_never_reach_another_vendor_even_when_gemini_fails() -> N
     assert not saw
     assert all("We moved 40 plants." in p for p in gemini.prompts)
     assert groq.prompts == ["PLAIN"]  # Groq only ever got the question without the passages
+
+
+def test_the_pitch_chain_email_prompt_is_built_only_by_the_gemini_draft_generator() -> None:
+    """The email written from a pitch chain carries proof quoted from our documents (Phase 1,
+    2/4). Its prompt is built only in `draft/draft_generator.py`, inside GeminiDraftGenerator,
+    which calls Gemini directly; anywhere else could hand it to another vendor."""
+    builders = sorted(
+        name
+        for name, text in _sources().items()
+        if "build_chain_draft_prompt(" in text and name != "modules/draft/chain_prompts.py"
+    )
+    assert builders == ["modules/draft/draft_generator.py"], builders
+    source = _sources()["modules/draft/draft_generator.py"]
+    gemini_class = source.split("class GeminiDraftGenerator", 1)[1]
+    assert "build_chain_draft_prompt(" in gemini_class
+    assert "build_chain_draft_prompt(" not in source.split("class GeminiDraftGenerator", 1)[0]

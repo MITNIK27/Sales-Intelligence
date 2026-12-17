@@ -5,10 +5,10 @@ import { DRAFT_TYPES } from "@/api/types";
 import type {
   Contact,
   Draft,
-  DraftGenerateRequest,
   DraftType,
   DraftUpdateRequest,
   LogOutreachActivityResponse,
+  PitchChain,
   Product,
 } from "@/api/types";
 import { Link } from "react-router-dom";
@@ -36,6 +36,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { DraftAssistant } from "@/features/drafts/DraftAssistant";
 import { DraftFlags } from "@/features/drafts/DraftFlags";
 import { emailOf } from "@/features/outreach/compose";
+import { getPitchChain, listPitchChains } from "@/features/pitch/api";
+import { PitchBuilder, PitchChainView } from "@/features/pitch/PitchChainPanel";
 import { afterLogLine } from "@/features/outreach/outreachRules";
 import { SendFromMail } from "@/features/outreach/SendFromMail";
 import { countWords, plural } from "@/lib/format";
@@ -88,8 +90,10 @@ export function DraftSection({
   const blockedByReview = companyNeedsReview || contact.needs_review;
   const [selectedProductId, setSelectedProductId] = useState("");
   const [draftType, setDraftType] = useState<DraftType>("first_touch");
-  const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
+  // A pitch being reviewed (not yet written), and the one the current email was written from.
+  const [openChain, setOpenChain] = useState<PitchChain | null>(null);
+  const [draftChain, setDraftChain] = useState<PitchChain | null>(null);
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [subject, setSubject] = useState("");
@@ -102,14 +106,31 @@ export function DraftSection({
   const [sentNote, setSentNote] = useState<string | null>(null);
 
   function loadLatestDraft() {
-    return apiGet<Draft[]>(
-      `/companies/${companyId}/drafts?contact_id=${contact.id}`,
-    )
-      .then((drafts) => {
+    return Promise.all([
+      apiGet<Draft[]>(
+        `/companies/${companyId}/drafts?contact_id=${contact.id}`,
+      ),
+      listPitchChains(companyId, contact.id).catch(() => [] as PitchChain[]),
+    ])
+      .then(([drafts, chains]) => {
         const active = drafts.find((d) => d.status === "draft") ?? null;
         setDraft(active);
         setSubject(active?.subject ?? "");
         setBody(active?.body ?? "");
+        // A pitch still being reviewed, or approved but not written yet, is picked up again.
+        const used = new Set(
+          drafts.map((d) => d.pitch_chain_id).filter(Boolean),
+        );
+        setOpenChain(
+          active
+            ? null
+            : (chains.find(
+                (c) =>
+                  c.status === "proposed" ||
+                  c.status === "incomplete" ||
+                  (c.status === "approved" && !used.has(c.id)),
+              ) ?? null),
+        );
         // Start on the email that comes next, from how many were already sent to this person.
         setDraftType(
           suggestedDraftType(drafts.filter((d) => d.status === "sent").length),
@@ -124,9 +145,29 @@ export function DraftSection({
     loadLatestDraft();
   }, [contact.id, reloadKey]);
 
+  // The reasoning behind the email on screen, shown beside it.
+  const draftChainId = draft?.pitch_chain_id ?? null;
   useEffect(() => {
-    onActiveDraft?.(draft);
-  }, [draft, onActiveDraft]);
+    if (!draftChainId) {
+      setDraftChain(null);
+      return;
+    }
+    let live = true;
+    getPitchChain(draftChainId)
+      .then((c) => live && setDraftChain(c))
+      .catch(() => live && setDraftChain(null));
+    return () => {
+      live = false;
+    };
+  }, [draftChainId]);
+
+  // The log tab offers this draft and logs it as sent, so it gets the text as it is on screen,
+  // unsaved edits included: that is what the rep sent.
+  useEffect(() => {
+    onActiveDraft?.(
+      draft ? { ...draft, subject: subject || null, body } : null,
+    );
+  }, [draft, subject, body, onActiveDraft]);
 
   // Start on the best strong or possible fit; with none, on the first thing the rep searched or
   // made a brief around.
@@ -134,33 +175,6 @@ export function DraftSection({
   useEffect(() => {
     if (recommended) setSelectedProductId((current) => current || recommended);
   }, [recommended]);
-
-  async function handleGenerate() {
-    if (!selectedProductId) return;
-    setGenerating(true);
-    setGenerateError(null);
-    try {
-      const payload: DraftGenerateRequest = {
-        contact_id: contact.id,
-        product_id: selectedProductId,
-        draft_type: draftType,
-      };
-      const generated = await apiPost<Draft>(
-        `/companies/${companyId}/drafts`,
-        payload,
-      );
-      setDraft(generated);
-      setSubject(generated.subject ?? "");
-      setBody(generated.body);
-      setSaved(false);
-    } catch (err) {
-      setGenerateError(
-        err instanceof Error ? err.message : "failed to generate draft",
-      );
-    } finally {
-      setGenerating(false);
-    }
-  }
 
   async function saveEdits(): Promise<Draft | null> {
     if (!draft) return null;
@@ -185,17 +199,22 @@ export function DraftSection({
     }
   }
 
-  // The rep says they sent it. Pending edits are saved first, because the log points at this
-  // draft and the draft must hold the text that was really sent.
+  // The rep says they sent it. The text on screen goes with the log (unsaved edits included), so
+  // the draft keeps exactly what was sent, in one request.
   async function handleConfirmSent() {
     if (!draft) return;
     setLoggingSent(true);
     setSendError(null);
     try {
-      await saveEdits();
       const response = await apiPost<LogOutreachActivityResponse>(
         `/contacts/${contact.id}/outreach-activities`,
-        { channel: "email", activity_type: "sent", draft_id: draft.id },
+        {
+          channel: "email",
+          activity_type: "sent",
+          draft_id: draft.id,
+          draft_subject: subject,
+          draft_body: body,
+        },
       );
       setDraft(null);
       setSubject("");
@@ -256,20 +275,6 @@ export function DraftSection({
             ))}
           </SelectContent>
         </Select>
-        <Button
-          type="button"
-          onClick={handleGenerate}
-          disabled={!selectedProductId || generating || blockedByReview}
-          title={
-            blockedByReview
-              ? "Confirm the flagged company/contact before drafting"
-              : undefined
-          }
-          size="sm"
-          className="h-9"
-        >
-          {generating ? "Generating…" : "Generate Draft"}
-        </Button>
       </div>
       {draftOptions.length > 0 ? (
         <p className="text-xs text-muted-foreground">
@@ -292,6 +297,31 @@ export function DraftSection({
         <p className="text-sm text-destructive">{generateError}</p>
       )}
 
+      {!draft && (
+        <PitchBuilder
+          companyId={companyId}
+          contactId={contact.id}
+          productId={selectedProductId}
+          draftType={draftType}
+          opportunityId={
+            draftOptions.find((o) => o.product.id === selectedProductId)
+              ?.opportunityId ?? null
+          }
+          initialChain={openChain}
+          disabled={blockedByReview}
+          disabledReason="Confirm the flagged company/contact before writing"
+          onChainChange={setOpenChain}
+          onWritten={(written, chain) => {
+            setDraft(written);
+            setSubject(written.subject ?? "");
+            setBody(written.body);
+            setSaved(false);
+            setOpenChain(null);
+            setDraftChain(chain);
+          }}
+        />
+      )}
+
       {draft && (
         <div className="flex flex-col gap-2 rounded-md border border-border p-3">
           <p className="text-xs text-muted-foreground">
@@ -299,6 +329,16 @@ export function DraftSection({
             review and edit before sending.
           </p>
           <DraftFlags flags={draft.grounding_flags} />
+          {draftChain && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-xs font-medium text-primary-text">
+                Why this email
+              </summary>
+              <div className="mt-2">
+                <PitchChainView chain={draftChain} />
+              </div>
+            </details>
+          )}
           <input
             type="text"
             value={subject}

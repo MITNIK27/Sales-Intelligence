@@ -39,6 +39,10 @@ MEASURED = {
     "modules/documents/vision.py": "picture_description",
     "modules/opportunity/relevance.py": "contact_relevance",
     "modules/role_relevance/prompts.py": "role_relevance",
+    "modules/pitch/prompts.py": "pitch_need",
+    "modules/draft/chain_prompts.py": "draft_from_chain",
+    "modules/writing/prompts.py": "writing_style",
+    "modules/writing/learn_prompts.py": "learn_style",
 }
 
 # Prompt versions no eval task covers yet. Each one needs a task and cases to leave this list.
@@ -50,6 +54,10 @@ AWAITING_FIRST_REPORT = {
     "opportunity_assessment": "run it once with real models and commit the report",
     "contact_relevance": "run it once with real models and commit the report",
     "role_relevance": "run it once with real models and commit the report",
+    "pitch_need": "run it once with real models and commit the report",
+    "draft_from_chain": "run it once with real models and commit the report",
+    "writing_style": "run it once with real models and commit the report",
+    "learn_style": "run it once with real models and commit the report",
 }
 
 _VERSION = re.compile(r'^[A-Z_]*PROMPT_VERSION = "', re.MULTILINE)

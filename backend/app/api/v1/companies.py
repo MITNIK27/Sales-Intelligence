@@ -35,7 +35,6 @@ from app.modules.companies.service import (
 )
 from app.modules.contacts.schemas import ContactOut, PersonCreate
 from app.modules.contacts.service import PersonAlreadyListedError, add_person
-from app.modules.draft.draft_generator import GeminiDraftGenerator
 from app.modules.enrichment.providers.search_contacts import SerperContactSearchProvider
 from app.modules.enrichment.providers.search_serper import SerperSearchProvider
 from app.modules.enrichment.schemas import ScrapeJobStarted, SignalItem
@@ -44,7 +43,7 @@ from app.modules.enrichment.service import (
     search_company_contacts,
     start_company_scrape,
 )
-from app.modules.orchestrator.service import classify_and_draft_company
+from app.modules.orchestrator.service import classify_and_pitch_company, pitch_llm
 from app.modules.quicklook.service import snapshot_note_for_domain
 from app.modules.role_relevance.role_relevance_generator import GeminiRoleRelevanceGenerator
 
@@ -223,26 +222,26 @@ async def confirm_company_endpoint(
 ) -> CompanyConfirmResult:
     """A rep vouching for a company the pipeline flagged `needs_review` — this is the only way
     that flag is ever cleared, and clearing it is also what unblocks role classification and
-    drafting for it, so this immediately resumes both rather than leaving the rep to trigger them
-    separately."""
+    pitches for it, so this immediately resumes both: roles are worked out and a pitch is built for
+    each primary contact, for a person to review. No email is written here."""
     company = await confirm_company(session, DEFAULT_ORGANIZATION_ID, company_id)
     if company is None:
         raise HTTPException(status_code=404, detail="company not found")
 
     settings = get_settings()
-    resumed = await classify_and_draft_company(
+    resumed = await classify_and_pitch_company(
         session,
         DEFAULT_ORGANIZATION_ID,
         company_id,
         GeminiRoleRelevanceGenerator(settings),
-        GeminiDraftGenerator(settings),
+        pitch_llm(),
         body.product_ids,
     )
     await session.commit()
     return CompanyConfirmResult(
         company=CompanyDetail.model_validate(company),
         role_classification=resumed["role_classification"],
-        drafting=resumed["drafting"],
+        pitching=resumed["pitching"],
     )
 
 

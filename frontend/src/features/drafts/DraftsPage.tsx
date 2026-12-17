@@ -27,6 +27,7 @@ import { countWords, plural } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
 import { DraftAssistant } from "@/features/drafts/DraftAssistant";
 import { DraftFlags } from "@/features/drafts/DraftFlags";
+import { WhyThisEmail } from "@/features/pitch/PitchChainPanel";
 import { cn } from "@/lib/utils";
 
 type Tab = "draft" | "sent" | "discarded" | "all";
@@ -236,6 +237,7 @@ function DraftCard({
       () => apiPost<Draft>(`/drafts/${draft.id}/discard`),
       "Draft discarded",
     );
+  // The text on screen is what was sent, unsaved edits included, so it goes with the log.
   const markSent = () =>
     run(
       "mark as sent",
@@ -244,6 +246,8 @@ function DraftCard({
           channel: draft.channel,
           activity_type: "sent",
           draft_id: draft.id,
+          draft_subject: subject,
+          draft_body: body,
         }),
       "Marked as sent",
     );
@@ -308,6 +312,9 @@ function DraftCard({
           {open && (
             <div className="mt-3 flex flex-col gap-2">
               <DraftFlags flags={draft.grounding_flags} />
+              {draft.pitch_chain_id && (
+                <WhyThisEmail chainId={draft.pitch_chain_id} />
+              )}
               <input
                 type="text"
                 value={subject}

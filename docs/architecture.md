@@ -24,7 +24,7 @@ AI Analysis    →  modules/qualification, modules/role_relevance, modules/ai_re
                   modules/quicklook (+ modules/llm)
 Knowledge      →  modules/documents (our own decks, PDFs and Word files, read into passages,
                   summaries and knowledge cards that the AI Analysis modules draw on)
-Reach Out      →  modules/draft, modules/outreach (cadence, tracker)
+Reach Out      →  modules/pitch (the reviewed reason), modules/draft, modules/outreach
 Orchestration  →  modules/orchestrator (the one-prompt pipeline chaining the stages above)
 ```
 
@@ -284,6 +284,43 @@ Cost and health panel; `scripts/usage_report.py` shows cached and thinking token
 reason, and `--review` for cost per researched company. A spending ceiling is deferred until a paid
 key.
 
+## The Pitch Chain (ADR 0018)
+
+Before any email, `pitch/` builds a pitch chain for one contact, offering and email type: a
+**signal** (a sourced fact: the Brief's verified findings, then news and hiring signals, then
+qualification points with a quote), the **likely need** (one sentence per signal from one model
+call, marked verified when the offering fit cites the same evidence, otherwise inferred), **our
+offering** (with its fit band and reasoning), **proof** (case-study and result cards from our
+documents) and **the ask** (written by code from the person's part in the decision, the offering
+kind and the email type). Other candidates are kept as alternatives, so a rep swaps a link without a
+model call. Checks in code name any gap and make the chain `incomplete`; a person approves it (with
+the gaps, if they say so) and only then is an email written from it, with its own prompt
+(`draft/chain_prompts.py`). The automatic run, company confirm and bulk confirm build pitches, never
+emails; the worklist shows "Pitch ready to review". Each draft keeps the AI's original text and the
+text that was sent (`generated_*`, `sent_*`), so edits can be compared later.
+
+## Each Person's Writing Style (ADR 0019)
+
+`writing/` keeps each person's style, and the team's default, as versions in `writing_profiles`. On
+"My writing style" a person describes how they write, pastes or uploads a few of their emails and
+fills the fields every email needs; code shows any names, emails or phone numbers it finds first.
+One Gemini call proposes rules, phrases and a template per email type; code checks it (no figures
+or claims, known placeholders only, within the chosen length) and the person reads it as cards and
+sample emails, edits it, asks for a change, and approves it. The email from a pitch and the rewrite
+are given the writer's approved style (theirs, else the team's, else the built-in one) as a fenced
+block that governs form only; facts still come only from the pitch. Each draft records the version
+it followed (`writing_profile_id`).
+
+## Learning From Edits (ADR 0020)
+
+When an email is marked sent, code stores who sent it and how much of the AI's text they changed
+(`writing/edits.py`). A person may turn on "Learn from my edits" and choose how often: after every
+five sent emails, weekly, monthly (queued by the worker's timer) or only on "Learn now". The job
+`learn_writing_style` reads their last ten edited emails, one Gemini call proposes up to eight
+short rules about form, and code leaves out any rule that names a person or company or makes a
+claim. The person accepts, edits or removes each; accepted rules join their style in the email and
+rewrite prompts. The page also shows how much they change each email, month by month.
+
 ## How a Draft Is Written
 
 `draft/` builds the prompt from small, reviewable pieces. The email type (first touch, follow-up 1,
@@ -309,14 +346,16 @@ G1 to G10; decision record [ADR 0014](decisions/0014-ai-governance.md)). Two pie
   a new AI-written table lacks `model_used` and `prompt_version` (G9), the "not a fit" reasons on
   the screen and the server differ (G4), or a prompt version has no current eval report (G5). Four
   more test the eval harness itself with fakes.
-- `backend/evals/` is the eval harness: thirteen tasks (Quick Look, qualification, drafts, the draft
+- `backend/evals/` is the eval harness: seventeen tasks (Quick Look, qualification, drafts, the draft
   rewrite, offering extraction, recommendations, opportunity assessment, offering fit, area
-  suggestions, knowledge cards, picture descriptions, contact relevance, role relevance) with 68
-  hand-written cases (injection, grounding, a few accuracy checks), graders, committed reports in
-  `evals/reports/`, and a runner (`python -m evals.run`, a dry run by default, `--yes` to call real
-  models, `--repeat`). Ten tasks have reports (latest per task: 57 of 58 cases passed); three
-  (opportunity assessment, contact relevance, role relevance) wait for a first run with real
-  models, listed in `AWAITING_FIRST_REPORT`, and that list may only shrink. Accuracy against
+  suggestions, knowledge cards, picture descriptions, contact relevance, role relevance, the pitch's
+  need sentences, the email from a pitch, a person's writing style, rules learned from edits) with 82 hand-written cases (injection, grounding, a few
+  accuracy checks), graders, committed reports in `evals/reports/`, and a runner
+  (`python -m evals.run`, a dry run by default, `--yes` to call real models, `--repeat`). Ten tasks
+  have reports (latest per task: 57 of 58 cases passed); seven (opportunity assessment, contact
+  relevance, role relevance, pitch need, email from a pitch, writing style, learning from edits) wait for a first run with real models,
+  listed in `AWAITING_FIRST_REPORT`, and that list may only shrink. The rewrite prompt is at
+  `v3` (ADR 0019) and needs a new `draft_refine` report before release. Accuracy against
   real labelled companies needs labels from the team and is not measured yet.
 
 **CI** (`.github/workflows/ci.yml`) runs on push to main and on pull requests: `ruff`, `mypy` and
@@ -327,7 +366,7 @@ runs only `governance_checks`. A pull request template carries an AI-changes che
 ## Principles the Design Follows
 
 - **A person decides.** AI output is a proposal or a draft until someone approves, confirms or
-  edits it.
+  edits it. An email is written only from a pitch a person approved.
 - **The model judges, code decides.** Verdicts, priorities and rankings are computed in
   deterministic code from per-item judgments that cite evidence; a verdict whose quote does not
   check out is downgraded to "could not determine".
@@ -346,7 +385,7 @@ runs only `governance_checks`. A pull request template carries an AI-changes che
   company being worked on instead of showing "Starting…", and the finish summary reports what was
   found, what fit, whose people were sorted and what is ready.
 - **Cost and rate control**: retries with backoff and rate limiting at provider boundaries; credit
-  ceilings per run for context.dev; a cap on automatic drafting per run.
+  ceilings per run for context.dev; a cap on how many companies get automatic pitches per run.
 - **Security and PII**: contact details are personal data even in a B2B context; provider keys
   live in env and are never committed. Every API route requires a signed-in, invited InfoBeans
   account (Phase 9, ADR 0017); before deployment, restrict the Firebase web key to the real domain

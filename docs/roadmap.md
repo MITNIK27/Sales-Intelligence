@@ -500,6 +500,41 @@ Rules, status of each control and the check that enforces it are in [`ai-governa
 - Open: email to admins about access requests (needs an approved mailbox); restricting the
   Firebase web key and adding the real domain at deployment.
 
+## The Pitch Chain, a True Draft Record and Each Person's Writing Style, Learning From Edits (Phase 1 of the post-review plan, steps 1 to 4) — **Built, awaiting tests and migrations**
+
+After Mitesh's review (December 2026): AI-written emails get ignored when nothing shows why they
+were written. See [ADR 0018](decisions/0018-pitch-chain.md).
+
+- **Step 1, the draft record**: who asked for a draft, the AI's original text (never overwritten)
+  and the exact text that was sent, from every place a draft is marked sent. Fixes the Drafts page
+  saving the stored text instead of the edited one.
+- **Step 2, the pitch chain**: signal, likely need (verified or inferred), our offering, proof from
+  our documents, and the ask, each with its source; alternatives to swap; checks that name what is
+  missing. A person approves it, then the email is written from it alone. "Why this email" shows the
+  pitch beside a draft. The automatic run, company confirm and bulk confirm build pitches for
+  review instead of emails; the worklist shows "Pitch ready to review".
+- Two new eval tasks (`pitch_need`, `draft_from_chain`) await their first report; two additive
+  migrations (`a7e3c9d51f28`, `b3d6f0a2c914`) await rehearsal and the owner's go.
+- **Step 3, each person's writing style** ([ADR 0019](decisions/0019-writing-style.md)): "My
+  writing style" (account menu and Profile page). A person describes how they write and pastes or
+  uploads a few emails; names, emails and phone numbers are shown first, to replace or keep; Gemini
+  proposes rules and a template per email type; code checks them; the person reads them as cards and
+  sample emails, edits or asks for a change, and approves. Versions are kept and can be used again.
+  Managers and admins set the team default. Emails from a pitch and rewrites follow the writer's
+  approved style (theirs, else the team's, else the built-in one); facts still come only from the
+  pitch. New eval task `writing_style` awaits its first report; the rewrite prompt is at `v3` and
+  needs a new `draft_refine` report; migration `c8e4a1f7b209` awaits rehearsal and the owner's go.
+- **Step 4, learning from edits** ([ADR 0020](decisions/0020-learning-from-edits.md)): every sent
+  email records who sent it and how much of the AI's text they changed. On their style page a person
+  may turn on "Learn from my edits" and choose how often (after every 5 sent emails, weekly, monthly
+  or only on "Learn now"). Gemini proposes up to eight short rules from their last ten edited emails;
+  code leaves out any that name a person or company or make a claim; the person accepts, edits or
+  removes each, and only accepted rules reach their emails. Emails that show their writing best can
+  be added to their style. A month-by-month table shows how much they change each email. Managers
+  see who has it on. A separate consent for later team-model training is stored and unused. New
+  eval task `learn_style` awaits its first report; migration `d9a4e6b2c815` awaits rehearsal and the
+  owner's go.
+
 ## Planned Next
 
 - **Gmail**: send from the app and see replies. Needs its own Google consent with offline access

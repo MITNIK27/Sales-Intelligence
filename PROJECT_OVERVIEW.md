@@ -23,7 +23,9 @@ Two ways in:
 
 - **The One-Prompt Pipeline** (Market Discovery). Type a free-text market description, confirm the
   system's interpretation once, and discovery, qualification, ranking, role classification and
-  drafting run as one background job. A CSV upload is the other bulk way in.
+  pitches to review run as one background job. An email is written only from a pitch a person
+  approved (ADR 0018), in that person's approved writing style (ADR 0019). A CSV upload is the
+  other bulk way in.
 - **Quick Check** (code name: Quick Look). Type a company name or website and get a short answer
   with evidence, the offerings that might fit, and a yes / maybe / no call. It creates no company
   until the rep saves it.
@@ -181,7 +183,7 @@ prerequisite skips only that stage and is reported; it never aborts the run.
   urgent, never Friday or weekend, 11:00 in the contact's timezone). No model involved. A/B variant
   data is captured; reporting on it is not built.
 - **Needs Review and bulk confirm**: uncertain companies and contacts are flagged, not trusted;
-  bulk confirm clears a batch and resumes role classification and drafting.
+  bulk confirm clears a batch and resumes role classification and pitches to review.
 
 - **Documents knowledge base** (`modules/documents/`, Phase 8): upload decks, PDFs, Word files and
   text (5 MB and 300 pages each). They are read by our own code, split into passages and kept in

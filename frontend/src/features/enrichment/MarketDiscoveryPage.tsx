@@ -932,25 +932,42 @@ export function MarketDiscoveryPage() {
                         </p>
                       )}
                     </div>
-                    <div>
-                      <p className="font-semibold">Drafting</p>
-                      {pipelineResult.drafting.ran ? (
-                        <p className="text-muted-foreground">
-                          Drafts generated:{" "}
-                          {pipelineResult.drafting.drafts_generated}
-                        </p>
-                      ) : (
-                        <p className="text-muted-foreground">
-                          Skipped — {pipelineResult.drafting.skipped_reason}
-                        </p>
-                      )}
-                    </div>
+                    {pipelineResult.pitching ? (
+                      <div>
+                        <p className="font-semibold">Pitches to review</p>
+                        {pipelineResult.pitching.ran ? (
+                          <p className="text-muted-foreground">
+                            Pitches built:{" "}
+                            {pipelineResult.pitching.pitches_built}. No email is
+                            written until you approve a pitch.
+                          </p>
+                        ) : (
+                          <p className="text-muted-foreground">
+                            Skipped — {pipelineResult.pitching.skipped_reason}
+                          </p>
+                        )}
+                      </div>
+                    ) : pipelineResult.drafting ? (
+                      <div>
+                        <p className="font-semibold">Drafting</p>
+                        {pipelineResult.drafting.ran ? (
+                          <p className="text-muted-foreground">
+                            Drafts generated:{" "}
+                            {pipelineResult.drafting.drafts_generated}
+                          </p>
+                        ) : (
+                          <p className="text-muted-foreground">
+                            Skipped — {pipelineResult.drafting.skipped_reason}
+                          </p>
+                        )}
+                      </div>
+                    ) : null}
                     {pipelineResult.capped && (
                       <p className="text-xs text-muted-foreground">
                         More companies qualified than this run's automatic cap
-                        allows through to role classification and drafting — the
-                        rest are qualified only; classify/draft them
-                        individually from their company pages if needed.
+                        allows through to role classification and pitches — the
+                        rest are qualified only; work them individually from
+                        their company pages if needed.
                       </p>
                     )}
                   </div>

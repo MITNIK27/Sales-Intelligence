@@ -25,8 +25,9 @@ _Documentation last updated: 2026-11-24._
 
 End-to-end functional. A rep describes a target market in plain words (or uploads a CSV), confirms
 the interpretation, and one background run discovers companies, enriches them, qualifies them with
-cited evidence, ranks them, classifies contacts by role, and drafts first emails for the contacts
-the rep confirms.
+cited evidence, ranks them, classifies contacts by role, and builds a pitch for each primary
+contact: the sourced fact, the likely need, our offering, the proof and the ask. A person approves
+the pitch, and only then is the email written from it.
 
 Built and in use:
 
@@ -43,7 +44,11 @@ Built and in use:
 - **Not a fit**: mark a company out, with a reason, singly or in bulk, and Undo. It is then left out
   of every automatic step and does not come back from later searches.
 - **Role categories** and per-run target roles, **Verify Contacts** (confirm or discard before
-  drafting), **Drafts** that depend on the email type (first touch, follow-ups 1 to 3) and on
+  drafting), the **pitch chain** that a person reviews and approves before any email (each link with
+  its source, swappable, or copied as talking points), **My writing style** (each person's tone,
+  length, sign-off and templates, proposed from their own words and emails and used once they
+  approve it; managers set the team default), **Learn from my edits** (each person's choice: rules
+  proposed from how they change the AI's emails, used once they accept them), **Drafts** that depend on the email type (first touch, follow-ups 1 to 3) and on
   whether the offering is a product or a service, with a **Check before sending** note for figures
   or past-work claims the email was not given, **Follow-ups** with send-window scheduling, and a
   read-only **leadership dashboard** with a cost and health panel.

@@ -13,9 +13,11 @@ from app.modules.opportunity.models import (
     OpportunityAssessment,
     OpportunityOfferingMatch,
 )
+from app.modules.pitch.models import PitchChain
 from app.modules.qualification.models import QualificationResult
 from app.modules.quicklook.models import CompanySnapshot
 from app.modules.role_relevance.models import RoleRelevanceResult
+from app.modules.writing.models import LearnedStyleRule, StyleLearningRun, WritingProfile
 
 REQUIRED = {"model_used", "prompt_version"}
 
@@ -27,12 +29,16 @@ AI_TABLES: list[type[DeclarativeBase]] = [
     DocumentSummary,
     Draft,
     KnowledgeCard,
+    LearnedStyleRule,
     OfferingProposal,
     OpportunityAssessment,
     OpportunityOfferingMatch,
+    PitchChain,
     QualificationResult,
     Recommendation,
     RoleRelevanceResult,
+    StyleLearningRun,
+    WritingProfile,
 ]
 
 # What each table is still missing. Empty: every AI table has both columns. A table that cannot

@@ -95,12 +95,13 @@ async def confirm_market_discovery_endpoint(
 
     # Confirming is the one remaining manual gate before the One-Prompt Pipeline: from here,
     # discovery, qualification, role classification, and (when at least one product is known)
-    # drafting all run automatically as a single auto_pipeline job.
+    # pitches to review all run automatically as a single auto_pipeline job. No email is written
+    # until a person approves a pitch.
     product_ids = body.product_ids
     if not product_ids:
         products, total = await list_products(session, DEFAULT_ORGANIZATION_ID, limit=2)
         if total == 1:
-            product_ids = [products[0].id]  # unambiguous default; >1 or 0 leaves drafting skipped
+            product_ids = [products[0].id]  # unambiguous default; 0 leaves the pitch stage skipped
 
     # Remember what was chosen on the run itself, not only in the job, so it can be read back later.
     run.context = {

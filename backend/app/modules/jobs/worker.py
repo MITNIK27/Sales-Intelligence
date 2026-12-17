@@ -81,6 +81,11 @@ from app.modules.verification.service import (
     JOB_TYPE_VERIFY_CONTACTS,
     process_verify_contacts_job,
 )
+from app.modules.writing.learning import (
+    JOB_TYPE_LEARN_WRITING_STYLE,
+    process_learn_writing_style_job,
+    queue_due_learning,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +113,7 @@ _HANDLERS = {
     JOB_TYPE_INGEST_DOCUMENT: process_ingest_document_job,
     JOB_TYPE_EMBED_DOCUMENT: process_embed_document_job,
     JOB_TYPE_SUMMARISE_DOCUMENT: process_summarise_document_job,
+    JOB_TYPE_LEARN_WRITING_STYLE: process_learn_writing_style_job,
 }
 
 
@@ -184,6 +190,14 @@ async def _queue_scheduled_jobs() -> None:
                 logger.info("queued summaries and knowledge cards for %d document(s)", queued)
     except Exception:  # noqa: BLE001 - a catch-up, never a reason to stop the worker
         logger.warning("could not queue document summaries", exc_info=True)
+    try:
+        async with SessionLocal() as session:
+            queued = await queue_due_learning(session)
+            await session.commit()
+            if queued:
+                logger.info("queued learning from edits for %d person(s)", queued)
+    except Exception:  # noqa: BLE001 - a person's weekly learning is never a reason to stop
+        logger.warning("could not queue learning from edits", exc_info=True)
 
 
 # One worker only (docs/architecture.md): the database enforces it. Any fixed number will do, as

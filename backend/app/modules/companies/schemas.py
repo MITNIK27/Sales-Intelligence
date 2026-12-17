@@ -114,9 +114,10 @@ class CompanyConfirmRequest(BaseModel):
 
 class CompanyConfirmResult(BaseModel):
     """Result of confirming a company: it's no longer `needs_review`, and — since that's exactly
-    what was blocking it — role classification and drafting have already been (re-)attempted for
-    it as part of the same call, not left as a separate manual step."""
+    what was blocking it — role classification and pitches to review have already been
+    (re-)attempted for it as part of the same call, not left as a separate manual step. No email
+    is written."""
 
     company: CompanyDetail
     role_classification: dict[str, Any]
-    drafting: dict[str, Any]
+    pitching: dict[str, Any]

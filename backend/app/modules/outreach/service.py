@@ -42,6 +42,8 @@ async def log_outreach_activity(
     occurred_at: datetime | None = None,
     outcome: str | None = None,
     follow_up_in_business_days: int | None = None,
+    draft_subject: str | None = None,
+    draft_body: str | None = None,
 ) -> tuple[OutreachActivity, Contact]:
     """Logs one outreach event and derives the contact's tracker state from it — the "auto-update
     after a send/response" replacement for manually retyping `next_follow_up_at` every time.
@@ -51,8 +53,9 @@ async def log_outreach_activity(
 
     When `draft_id` is given (a Phase B draft was approved and sent), `template_variant` defaults
     to that draft's type when the caller didn't supply one explicitly, and the draft is marked
-    sent after the activity is created. The draft must be this contact's and still a draft, so one
-    message cannot be logged twice.
+    sent. The draft must be this contact's and still a draft, so one message cannot be logged
+    twice. `draft_subject`/`draft_body` are the text as the rep had it on screen; the draft keeps it
+    as the text that was sent (see `draft.service.mark_draft_sent`).
 
     `occurred_at` is when it really happened (omitted means now). The contact's follow-up is only
     moved when this is the newest thing logged for them, so logging an older message later does
@@ -68,7 +71,15 @@ async def log_outreach_activity(
         raise ContactNotFoundError(f"contact {contact_id} not found")
 
     if draft_id is not None:
-        draft = await mark_draft_sent(session, organization_id, draft_id, contact_id)
+        draft = await mark_draft_sent(
+            session,
+            organization_id,
+            draft_id,
+            contact_id,
+            subject=draft_subject,
+            body=draft_body,
+            sent_at=occurred_at,
+        )
         if draft is None:
             raise DraftNotFoundError(f"draft {draft_id} not found")
         if template_variant is None:

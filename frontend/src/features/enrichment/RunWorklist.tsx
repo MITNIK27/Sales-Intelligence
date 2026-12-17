@@ -24,6 +24,7 @@ import type {
 import { StatusTag } from "@/components/StatusTag";
 import { ContactTrust } from "@/features/contacts/ContactTrust";
 import { DraftAssistant } from "@/features/drafts/DraftAssistant";
+import { PitchBuilder } from "@/features/pitch/PitchChainPanel";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { Card, CardContent } from "@/components/ui/card";
@@ -466,39 +467,20 @@ function CandidateRow({
 }) {
   const [draft, setDraft] = useState<WorklistDraft | null>(candidate.draft);
   const [open, setOpen] = useState(false);
-  const [working, setWorking] = useState(false);
+  // The pitch the run built for this person, waiting for review; shown when opened.
+  const waitingPitch = candidate.pitch;
+  const [pitchOpen, setPitchOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Confirm the person (if still flagged), then write their draft: two existing endpoints, one
-  // click. Only this contact gets a draft, so cost follows the rep's choice.
-  async function chooseAndDraft() {
-    if (!productId) return;
-    setWorking(true);
-    setError(null);
-    try {
-      if (candidate.needs_review) {
-        await apiPost(`/contacts/${candidate.contact_id}/confirm`);
-      }
-      const created = await apiPost<Draft>(`/companies/${companyId}/drafts`, {
-        contact_id: candidate.contact_id,
-        product_id: productId,
-        draft_type: "first_touch",
-      });
-      setDraft({
-        draft_id: created.id,
-        subject: created.subject,
-        body: created.body,
-        status: created.status,
-      });
-      setOpen(true);
-      onChanged();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "failed to write the draft",
-      );
-    } finally {
-      setWorking(false);
-    }
+  const [confirmed, setConfirmed] = useState(!candidate.needs_review);
+
+  // Choosing someone confirms them (if still flagged); the pitch is then built for them and the
+  // email is written only after the rep approves it. Only this person is pitched, so cost follows
+  // the rep's choice.
+  async function confirmFirst() {
+    if (confirmed) return;
+    await apiPost(`/contacts/${candidate.contact_id}/confirm`);
+    setConfirmed(true);
   }
 
   return (
@@ -551,17 +533,46 @@ function CandidateRow({
           >
             {open ? "Hide draft" : "Review draft"}
           </Button>
-        ) : productId ? (
-          <Button
-            type="button"
-            onClick={chooseAndDraft}
-            disabled={working}
-            title="Confirms this person and writes a first email"
-          >
-            {working ? "Writing…" : "Write draft"}
-          </Button>
+        ) : waitingPitch ? (
+          <div className="flex flex-col items-end gap-1">
+            <span className="text-xs font-medium">Pitch ready to review</span>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPitchOpen((v) => !v)}
+            >
+              {pitchOpen ? "Hide pitch" : "Review pitch"}
+            </Button>
+          </div>
         ) : null}
       </div>
+
+      {!draft && (waitingPitch ? pitchOpen : productId) && (
+        <div className="mt-3">
+          <PitchBuilder
+            companyId={companyId}
+            contactId={candidate.contact_id}
+            productId={waitingPitch?.product_id ?? productId ?? ""}
+            opportunityId={waitingPitch?.company_opportunity_id ?? null}
+            initialChain={waitingPitch}
+            draftType="first_touch"
+            buildLabel={
+              confirmed ? "Build the pitch" : "Choose and build the pitch"
+            }
+            beforeBuild={confirmFirst}
+            onWritten={(created) => {
+              setDraft({
+                draft_id: created.id,
+                subject: created.subject,
+                body: created.body,
+                status: created.status,
+              });
+              setOpen(true);
+              onChanged();
+            }}
+          />
+        </div>
+      )}
 
       {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
       {draft && open && (

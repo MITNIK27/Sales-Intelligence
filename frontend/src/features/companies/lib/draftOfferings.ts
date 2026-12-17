@@ -17,7 +17,12 @@ export type DraftOffering = {
   // Its best fit score, only used to find the recommended one.
   score: number;
   source: DraftSource;
+  // The Brief (opportunity) that best fit came from, so a pitch can use that Brief's findings.
+  opportunityId: string | null;
 };
+
+// A fit as the screen keeps it: with the Brief it was judged in.
+export type BriefFit = OfferingFit & { opportunity_id?: string };
 
 const WORTH_PITCHING: FitBand[] = ["strong", "potential"];
 
@@ -31,13 +36,13 @@ export function draftOfferings({
   searchedIds,
   briefedIds,
 }: {
-  fits: OfferingFit[];
+  fits: BriefFit[];
   products: Product[];
   searchedIds: Iterable<string>;
   briefedIds: Iterable<string>;
 }): DraftOffering[] {
   const byId = new Map(products.map((p) => [p.id, p]));
-  const best = new Map<string, OfferingFit>();
+  const best = new Map<string, BriefFit>();
   for (const fit of fits) {
     const seen = best.get(fit.product_id);
     if (!seen || fit.score > seen.score) best.set(fit.product_id, fit);
@@ -54,6 +59,7 @@ export function draftOfferings({
       band: fit?.band ?? null,
       score: fit?.score ?? 0,
       source,
+      opportunityId: fit?.opportunity_id ?? null,
     });
   };
   for (const id of searchedIds) add(id, "search");

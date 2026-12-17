@@ -27,6 +27,10 @@ class LogOutreachActivityRequest(BaseModel):
     # Set when this activity is logging an approved Phase B Draft being sent — links the two rows
     # and marks the draft "sent". Omitted for manual free-text logging.
     draft_id: uuid.UUID | None = None
+    # With `draft_id`: the email as the rep had it on screen when they sent it (unsaved edits
+    # included). Kept on the draft as the text that was sent. Omitted means the draft's saved text.
+    draft_subject: str | None = Field(default=None, max_length=255)
+    draft_body: str | None = Field(default=None, max_length=20000)
     # When it was actually sent or heard back; omitted means now. Lets a rep log yesterday's send.
     occurred_at: datetime | None = None
     # What a reply said. Only for a logged response.
@@ -60,6 +64,13 @@ class LogOutreachActivityRequest(BaseModel):
     def outcome_belongs_to_a_response(self) -> "LogOutreachActivityRequest":
         if self.outcome is not None and self.activity_type != ACTIVITY_RESPONSE_RECEIVED:
             raise ValueError("an outcome can only be given for a response")
+        return self
+
+    @model_validator(mode="after")
+    def draft_text_belongs_to_a_draft(self) -> "LogOutreachActivityRequest":
+        has_text = self.draft_subject is not None or self.draft_body is not None
+        if has_text and self.draft_id is None:
+            raise ValueError("the email text can only be given with the draft it came from")
         return self
 
     @field_validator("channel")

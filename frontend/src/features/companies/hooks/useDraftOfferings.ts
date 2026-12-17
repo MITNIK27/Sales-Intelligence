@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import type { CompanyOpportunity, OfferingFit, Product } from "@/api/types";
+import type { CompanyOpportunity, Product } from "@/api/types";
 import {
   fetchFit,
   fetchOpportunities,
@@ -9,6 +9,7 @@ import {
 import { doneOfferingIds } from "@/features/brief/startBrief";
 import {
   draftOfferings,
+  type BriefFit,
   type DraftOffering,
 } from "@/features/companies/lib/draftOfferings";
 
@@ -20,7 +21,7 @@ export function useDraftOfferings(
   products: Product[],
 ): DraftOffering[] {
   const [opps, setOpps] = useState<CompanyOpportunity[]>([]);
-  const [fits, setFits] = useState<OfferingFit[]>([]);
+  const [fits, setFits] = useState<BriefFit[]>([]);
   const [searchedIds, setSearchedIds] = useState<string[]>([]);
 
   useEffect(() => {
@@ -31,7 +32,13 @@ export function useDraftOfferings(
         const rows = await Promise.all(
           items
             .filter((o) => o.assessment !== null)
-            .map((o) => fetchFit(o.id).catch(() => [])),
+            .map((o) =>
+              fetchFit(o.id)
+                .then((rows) =>
+                  rows.map((f) => ({ ...f, opportunity_id: o.id })),
+                )
+                .catch(() => []),
+            ),
         );
         if (live) {
           setOpps(items);

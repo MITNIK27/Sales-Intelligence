@@ -4,6 +4,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.pitch.schemas import PitchChainOut
+
 
 class CsvIngestionStarted(BaseModel):
     ingestion_run_id: uuid.UUID
@@ -32,11 +34,11 @@ class MarketDiscoveryConfirmRequest(BaseModel):
     industry_keywords: list[str] = []
     location: str | None = None
     employee_size_range: str | None = None
-    # Which product(s) the auto-pipeline's drafting stage may pitch. Optional — empty (and the org
+    # Which product(s) the auto-pipeline's pitch stage may pitch. Optional — empty (and the org
     # doesn't have exactly one product to default to) means the pipeline still discovers,
-    # qualifies, and classifies roles, but the drafting stage reports itself skipped rather than
-    # guessing which product to pitch. More than one product means the draft generator itself picks
-    # whichever single product best fits each company/contact — never more than one per email.
+    # qualifies, and classifies roles, but the pitch stage reports itself skipped rather than
+    # guessing which product to pitch. With more than one, each company gets the one with the best
+    # judged fit (`pitch.service.choose_offering`) — never more than one per pitch.
     product_ids: list[uuid.UUID] = []
     # Optional focus: the role categories to treat as targets for THIS run. Empty means every
     # matched role counts, so no role is filtered out before a person has looked at the contacts.
@@ -69,6 +71,8 @@ class WorklistContactOut(BaseModel):
     draft: WorklistDraftOut | None
     confidence: float | None = None
     source: str | None = None
+    # The pitch waiting for a person's review, when there is one and no draft yet.
+    pitch: PitchChainOut | None = None
 
 
 class WorklistCriterionOut(BaseModel):

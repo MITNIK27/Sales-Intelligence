@@ -49,7 +49,8 @@ async def confirm_needs_review_bulk_endpoint(
 ) -> BulkConfirmStarted:
     """Clears `needs_review` on every given company/contact in one job, instead of a rep clicking
     Confirm on each entry in the Needs Review queue individually — each confirmed company also
-    resumes role classification/drafting exactly like confirming it one at a time would."""
+    resumes role classification and builds pitches to review, exactly like confirming it one at a
+    time would."""
     if not body.company_ids and not body.contact_ids:
         raise HTTPException(status_code=422, detail="no company_ids or contact_ids given")
     job = await enqueue_job(

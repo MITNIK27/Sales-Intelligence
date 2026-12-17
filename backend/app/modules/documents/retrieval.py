@@ -21,6 +21,7 @@ shared by both searches."""
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import Text, cast, func, select
@@ -297,6 +298,8 @@ class CardHit:
     industry: str | None
     score: float
     about_offering: bool
+    # When this version of the document was uploaded (cards carry no date of their own).
+    uploaded_at: datetime | None = None
 
 
 async def search_cards(
@@ -308,10 +311,12 @@ async def search_cards(
     limit: int = 4,
     store: VectorStore | None = None,
     query: QueryVector | None = None,
+    kinds: tuple[str, ...] | None = None,
 ) -> list[CardHit]:
     """The knowledge cards that best answer the question, by meaning and by words, merged like
     passages. A card about one of the named offerings (or from a document tied to one) gets the
-    same small boost a passage does; hidden cards and cards of old versions are never returned."""
+    same small boost a passage does; hidden cards and cards of old versions are never returned.
+    With `kinds`, only cards of those kinds (such as case studies and results) are returned."""
     settings = get_settings()
     question = clean_question(question)
     if limit <= 0:
@@ -336,6 +341,8 @@ async def search_cards(
     )
     if allowed is not None:
         word_stmt = word_stmt.where(KnowledgeCard.document_id.in_(list(allowed)))
+    if kinds:
+        word_stmt = word_stmt.where(KnowledgeCard.kind.in_(list(kinds)))
     word_ids = list((await session.execute(word_stmt)).scalars().all())
 
     query = query or await embed_question(question)
@@ -356,18 +363,26 @@ async def search_cards(
     fused = _fuse(meaning_ids, word_ids)
     if not fused:
         return []
-    rows = (
-        await session.execute(
-            select(KnowledgeCard, Document.name, DocumentVersion.version, DocumentChunk.locator)
-            .join(Document, Document.id == KnowledgeCard.document_id)
-            .join(DocumentVersion, DocumentVersion.id == KnowledgeCard.version_id)
-            .join(DocumentChunk, DocumentChunk.id == KnowledgeCard.chunk_id)
-            .where(KnowledgeCard.id.in_(list(fused)))
+    card_stmt = (
+        select(
+            KnowledgeCard,
+            Document.name,
+            DocumentVersion.version,
+            DocumentChunk.locator,
+            DocumentVersion.created_at,
         )
-    ).all()
+        .join(Document, Document.id == KnowledgeCard.document_id)
+        .join(DocumentVersion, DocumentVersion.id == KnowledgeCard.version_id)
+        .join(DocumentChunk, DocumentChunk.id == KnowledgeCard.chunk_id)
+        .where(KnowledgeCard.id.in_(list(fused)))
+    )
+    if kinds:
+        # The meaning search does not filter by kind, so cards of other kinds are dropped here.
+        card_stmt = card_stmt.where(KnowledgeCard.kind.in_(list(kinds)))
+    rows = (await session.execute(card_stmt)).all()
     named = set(product_ids or [])
     out: list[CardHit] = []
-    for card, document_name, version, locator in rows:
+    for card, document_name, version, locator, uploaded_at in rows:
         about = card.document_id in tied or (
             card.product_id is not None and card.product_id in named
         )
@@ -386,6 +401,7 @@ async def search_cards(
                 industry=card.industry,
                 score=fused[card.id] * (_OFFERING_BOOST if about else 1.0),
                 about_offering=about,
+                uploaded_at=uploaded_at,
             )
         )
     out.sort(key=lambda h: (-h.score, str(h.card_id)))

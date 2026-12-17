@@ -212,12 +212,13 @@ export type CompanyConfirmRequest = {
   product_ids?: string[];
 };
 
-// role_classification/draft are best-effort resume results the backend attempts synchronously
-// after clearing needs_review — the page just needs the updated company back out of this.
+// role_classification/pitching are best-effort resume results the backend attempts synchronously
+// after clearing needs_review: roles are worked out and a pitch is built for each primary contact,
+// for a person to review. No email is written.
 export type CompanyConfirmResult = {
   company: CompanyDetail;
   role_classification: Record<string, unknown>;
-  drafting: Record<string, unknown>;
+  pitching: Record<string, unknown>;
 };
 
 export type ScrapeJobStarted = {
@@ -323,8 +324,8 @@ export type MarketDiscoveryRun = {
 };
 
 // The rep-facing result of a run (GET /market-discovery/{id}/companies): `ready` rows are
-// qualified companies that have a primary-target contact and a draft; `not_shown` rows carry
-// a one-line `skip_reason` instead.
+// qualified companies that have a primary-target contact; `not_shown` rows carry a one-line
+// `skip_reason` instead.
 export type WorklistDraft = {
   draft_id: string;
   subject: string | null;
@@ -334,7 +335,8 @@ export type WorklistDraft = {
 
 // A candidate contact at a ready company. `linkedin_url`/`email` are null when nothing was found
 // (shown as "not found", never guessed). `needs_review` means found via search and not yet
-// confirmed: the rep's one click both confirms the person and writes the draft.
+// confirmed: the rep's one click both confirms the person and builds the pitch. `pitch` is the
+// pitch the run built and that waits for a person's review (null once a draft exists).
 export type WorklistContact = {
   contact_id: string;
   full_name: string | null;
@@ -347,6 +349,7 @@ export type WorklistContact = {
   draft: WorklistDraft | null;
   confidence: number | null;
   source: string | null;
+  pitch: PitchChain | null;
 };
 
 export type WorklistRow = {
@@ -425,12 +428,22 @@ export type RoleClassificationStageResult =
       errors: { company_id: string; error: string }[];
     };
 
+// Runs before pitches existed wrote emails directly; their results carry `drafting` instead.
 export type DraftingStageResult =
   | { ran: false; skipped_reason: string }
   | {
       ran: true;
       drafts_generated: number;
       errors: { contact_id: string; error: string }[];
+    };
+
+export type PitchingStageResult =
+  | { ran: false; skipped_reason: string }
+  | {
+      ran: true;
+      pitches_built: number;
+      errors: { contact_id?: string; company_id?: string; error: string }[];
+      skipped_existing: string[];
     };
 
 export type AutoPipelineResult = {
@@ -445,7 +458,8 @@ export type AutoPipelineResult = {
     top: { company_id: string; score: number; verdict: string }[];
   };
   role_classification: RoleClassificationStageResult;
-  drafting: DraftingStageResult;
+  pitching?: PitchingStageResult;
+  drafting?: DraftingStageResult;
   capped: boolean;
 };
 
@@ -932,6 +946,9 @@ export type LogOutreachActivityRequest = {
   notes?: string | null;
   urgent?: boolean;
   draft_id?: string | null;
+  // With draft_id: the email as it is on screen, unsaved edits included. Kept as the sent text.
+  draft_subject?: string | null;
+  draft_body?: string | null;
   // When it really happened; leave out for now.
   occurred_at?: string | null;
   // What a reply said (replies only).
@@ -972,6 +989,22 @@ export type Draft = {
   // What the rep last asked for when rewriting it, and how many earlier versions Undo can restore.
   instruction?: string | null;
   revision_count?: number;
+  // The approved pitch chain it was written from; null for older drafts.
+  pitch_chain_id?: string | null;
+  // The approved writing style it was last written with; null for the built-in style.
+  writing_profile_id?: string | null;
+  // Phase 1 (4/4): who logged it as sent, and how much of the AI's text they changed (0 to 1).
+  sent_by_user_id?: string | null;
+  edit_share?: number | null;
+  lines_added?: number | null;
+  lines_removed?: number | null;
+  // The record (null on older drafts): who made it, the model's original text, what was sent.
+  created_by_user_id?: string | null;
+  generated_subject?: string | null;
+  generated_body?: string | null;
+  sent_subject?: string | null;
+  sent_body?: string | null;
+  sent_at?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -980,6 +1013,83 @@ export type DraftGenerateRequest = {
   contact_id: string;
   product_id: string;
   draft_type: DraftType;
+  // The Brief (opportunity) it is for, and the approved pitch chain to write from.
+  opportunity_id?: string | null;
+  pitch_chain_id?: string | null;
+};
+
+// --- the pitch chain (Phase 1, 2/4) ---
+export type PitchChainStatus =
+  "proposed" | "incomplete" | "approved" | "discarded";
+
+export type PitchNeed = {
+  text: string;
+  // True when the offering-fit research cites the same evidence; otherwise our inference.
+  verified: boolean;
+  problem?: string | null;
+};
+
+export type PitchSignal = {
+  text: string;
+  quote: string | null;
+  url: string | null;
+  date: string | null;
+  source_kind: "brief" | "company_signal" | "qualification";
+  source_label: string;
+  content_hash: string | null;
+  need: PitchNeed | null;
+};
+
+export type PitchProof = {
+  card_id: string;
+  document_id: string;
+  document_name: string;
+  version: number;
+  uploaded_at: string | null;
+  locator: string;
+  kind: string;
+  statement: string;
+  quote: string;
+  client: string | null;
+  industry: string | null;
+  about_offering: boolean;
+};
+
+export type PitchOffering = {
+  product_id: string;
+  name: string;
+  kind: ProductKind;
+  band: FitBand | null;
+  score: number | null;
+  reasoning: string | null;
+};
+
+export type PitchLinks = {
+  signal: { chosen: PitchSignal | null; alternatives: PitchSignal[] };
+  need: PitchNeed | null;
+  offering: PitchOffering;
+  proof: { chosen: PitchProof | null; alternatives: PitchProof[] };
+  ask: { text: string; role: string | null; edited: boolean };
+};
+
+export type PitchChain = {
+  id: string;
+  company_id: string;
+  contact_id: string;
+  product_id: string;
+  company_opportunity_id: string | null;
+  draft_type: DraftType;
+  status: PitchChainStatus;
+  links: PitchLinks;
+  // Every check that failed, in plain words; empty when the chain is complete.
+  checks: string[];
+  created_by_user_id: string | null;
+  approved_by_user_id: string | null;
+  approved_at: string | null;
+  model_used: string;
+  prompt_version: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export type DraftUpdateRequest = {
@@ -1155,6 +1265,8 @@ export type DashboardDraftItem = {
   status: DraftStatus;
   model_used: string;
   grounding_flags?: string[] | null;
+  sent_at?: string | null;
+  pitch_chain_id?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -1350,3 +1462,179 @@ export type DocumentSearchResult = {
   total_passages: number;
   hits: DocumentSearchHit[];
 };
+
+// ---------------------------------------------------------------------------
+// Each person's writing style (Phase 1, 3/4). A version is proposed by the model from what the
+// person wrote, and used only once they approve it. Their own style comes first, then the team
+// default, then the built-in style.
+// ---------------------------------------------------------------------------
+
+export type WritingStyleScope = "mine" | "team";
+export type WritingTone = "plain" | "warm" | "formal";
+export type WritingStyleStatus = "proposed" | "approved" | "discarded";
+
+export interface StyleTemplate {
+  opening: string;
+  body: string;
+  closing: string;
+  skeleton: string;
+}
+
+export interface WritingProfile {
+  id: string;
+  user_id: string | null;
+  version: number;
+  status: WritingStyleStatus;
+  description: string;
+  example_emails: string[];
+  tone: WritingTone;
+  max_lines: number;
+  greeting: string;
+  sign_off: string;
+  preferred_ask: string;
+  audience_roles: string[];
+  rules: string[];
+  phrases_use: string[];
+  phrases_avoid: string[];
+  templates: Partial<Record<DraftType, StyleTemplate>>;
+  // What the code found wrong (a figure, an unknown placeholder, a template too long...).
+  checks: string[];
+  edited: boolean;
+  based_on_version: number | null;
+  change_request: string | null;
+  created_by_user_id: string | null;
+  approved_by_user_id: string | null;
+  approved_at: string | null;
+  model_used: string;
+  prompt_version: string | null;
+  created_at: string;
+  updated_at: string;
+  // Each template filled with a made-up company, so it reads as an email.
+  samples: Partial<Record<DraftType, string>>;
+}
+
+export interface WritingStyles {
+  scope: WritingStyleScope;
+  can_edit: boolean;
+  versions: WritingProfile[];
+  in_use: "mine" | "team" | "built_in";
+  in_use_id: string | null;
+}
+
+// How emails are written today for anyone without an approved style; read from the prompt itself.
+export interface BuiltInStyle {
+  max_lines: number;
+  greeting: string;
+  sign_off: string;
+  tone: string;
+  shape: string[];
+  rules: string[];
+  avoid: string[];
+  closings: Partial<Record<DraftType, string>>;
+  next_step: Record<string, string>;
+  // The style form filled from it, for a manager starting the team's default.
+  starter: {
+    description: string;
+    tone: WritingTone;
+    max_lines: number;
+    greeting: string;
+    preferred_ask: string;
+  };
+}
+
+export interface PersonalDetail {
+  kind: "name" | "email" | "phone";
+  text: string;
+}
+
+export interface StyleCheck {
+  found: PersonalDetail[];
+  description: string;
+  example_emails: string[];
+}
+
+export interface StyleFields {
+  tone: WritingTone;
+  max_lines: number;
+  greeting: string;
+  sign_off: string;
+  preferred_ask: string;
+  audience_roles: string[];
+}
+
+export interface StyleProposal extends StyleFields {
+  scope: WritingStyleScope;
+  description: string;
+  example_emails: string[];
+  keep_personal_details: boolean;
+}
+
+export type StyleEdit = Partial<
+  StyleFields & {
+    rules: string[];
+    phrases_use: string[];
+    phrases_avoid: string[];
+    templates: Partial<Record<DraftType, Partial<StyleTemplate>>>;
+  }
+>;
+
+// Learning from a person's edits (Phase 1, 4/4). Off until they turn it on; a learned rule reaches
+// their emails only once they accept it.
+export type LearningCadence = "every_5" | "weekly" | "monthly" | "manual";
+
+export interface LearnedRule {
+  id: string;
+  text: string;
+  // The model's own words, before any edit by the person.
+  original_text: string;
+  status: "proposed" | "accepted";
+  run_id: string;
+  decided_at: string | null;
+  created_at: string;
+}
+
+export interface LearningRun {
+  id: string;
+  status: "done" | "no_edits" | "failed";
+  trigger: LearningCadence;
+  draft_ids: string[];
+  checks: string[];
+  error: string | null;
+  model_used: string;
+  created_at: string;
+}
+
+export interface ExampleCandidate {
+  draft_id: string;
+  subject: string | null;
+  body: string;
+  sent_at: string | null;
+}
+
+export interface MonthOfEdits {
+  month: string; // "2026-12"
+  emails: number;
+  average_share: number; // 0 to 1
+}
+
+export interface Learning {
+  learn_from_edits: boolean;
+  cadence: LearningCadence;
+  share_for_training: boolean;
+  last_run_at: string | null;
+  waiting: boolean;
+  sent_since_last: number;
+  every_n_sent: number;
+  max_accepted: number;
+  rules: LearnedRule[];
+  latest_run: LearningRun | null;
+  examples: ExampleCandidate[];
+  trend: MonthOfEdits[];
+}
+
+export interface TeamLearner {
+  user_id: string;
+  name: string;
+  cadence: LearningCadence;
+  last_run_at: string | null;
+}

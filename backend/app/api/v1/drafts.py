@@ -21,6 +21,7 @@ from app.modules.draft.service import (
     DraftNotEditableError,
     NeedsReviewError,
     NothingToUndoError,
+    PitchChainNotUsableError,
     ProductNotFoundError,
     discard_draft,
     generate_draft,
@@ -54,10 +55,11 @@ async def generate_draft_endpoint(
             body.draft_type,
             generator,
             opportunity_id=body.opportunity_id,
+            pitch_chain_id=body.pitch_chain_id,
         )
     except (CompanyNotFoundError, ContactNotFoundError, ProductNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except NeedsReviewError as exc:
+    except (NeedsReviewError, PitchChainNotUsableError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except GeminiClientError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc

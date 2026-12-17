@@ -1,4 +1,10 @@
-import { ChevronDown, LogOut, UserRound, UsersRound } from "lucide-react";
+import {
+  ChevronDown,
+  LogOut,
+  PenLine,
+  UserRound,
+  UsersRound,
+} from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -13,7 +19,8 @@ import { initials } from "@/features/users/userLabels";
 import { cn } from "@/lib/utils";
 
 // The signed-in person, top right: their initials in a circle. Opening it shows who they are and
-// their role, a link to their profile (and to User Management for those who run it), and sign out.
+// their role, links to their profile and writing style (and to User Management for those who run
+// it), and sign out.
 export function UserMenu({ limited = false }: { limited?: boolean }) {
   const { me, can, signOut } = useAuth();
   const [open, setOpen] = useState(false);
@@ -78,6 +85,16 @@ export function UserMenu({ limited = false }: { limited?: boolean }) {
             <Link to="/profile" className={item} onClick={() => setOpen(false)}>
               <UserRound className="size-4 text-muted-foreground" />
               View profile
+            </Link>
+          )}
+          {!limited && (
+            <Link
+              to="/profile/writing"
+              className={item}
+              onClick={() => setOpen(false)}
+            >
+              <PenLine className="size-4 text-muted-foreground" />
+              My writing style
             </Link>
           )}
           {!limited && can(ACTIONS.usersManage) && (

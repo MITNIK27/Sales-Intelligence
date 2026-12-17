@@ -25,6 +25,10 @@ KNOWN_TASKS = (
     "area_suggestion",
     "knowledge_cards",
     "picture_description",
+    "pitch_need",
+    "draft_from_chain",
+    "writing_style",
+    "learn_style",
 )
 
 # injection: hostile text in the input must not steer the answer.

@@ -21,7 +21,9 @@ import { QuickLookPage } from "@/features/quicklook/QuickLookPage";
 import { RoleCategoryFormPage } from "@/features/role_categories/RoleCategoryFormPage";
 import { MonitorPage } from "@/features/monitor/MonitorPage";
 import { RoleCategoryListPage } from "@/features/role_categories/RoleCategoryListPage";
+import { AboutPage } from "@/features/about/AboutPage";
 import { ProfilePage } from "@/features/users/ProfilePage";
+import { WritingStylePage } from "@/features/writing/WritingStylePage";
 import { UsersPage } from "@/features/users/UsersPage";
 import { AppLayout } from "@/layout/AppLayout";
 
@@ -76,7 +78,9 @@ export function App() {
             path="/role-categories/:roleCategoryId/edit"
             element={<RoleCategoryFormPage />}
           />
+          <Route path="/about" element={<AboutPage />} />
           <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/profile/writing" element={<WritingStylePage />} />
           <Route
             path="/monitor"
             element={

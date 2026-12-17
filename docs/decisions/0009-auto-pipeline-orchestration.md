@@ -1,7 +1,13 @@
 # ADR 0009: One-Prompt Pipeline Orchestration
 
-**Status:** accepted
+**Status:** accepted; stage 4 amended by [ADR 0018](0018-pitch-chain.md) on 2026-12-11
 **Date:** 2026-09-13
+
+> **Amended 2026-12-11:** stage 4 no longer writes emails. It builds a pitch chain for each primary
+> contact, for a person to review, and an email is written only after a person approves it
+> (ADR 0018). Confirming a company and bulk confirm do the same (`classify_and_pitch_company`). The
+> job result's `drafting` entry is now `pitching`; old runs keep `drafting` and the screen shows
+> either. With several offerings, the best judged fit is used, else the first one chosen.
 
 ## Context
 
