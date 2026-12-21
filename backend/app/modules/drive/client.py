@@ -4,8 +4,6 @@
 HTTPS through httpx) and tests use a fake. Whose access it reads with is a `TokenSource`:
 - `KeptUserAccess`: a person's lasting read-only permission, given once in a Google window and kept
   (encrypted) by the server (ADR 0021). An hour's access is made from it when needed, and renewed.
-- `UserAccessToken`: an hour's access given for one check (checks queued before the kept permission
-  existed); never renewed, so when Google stops accepting it the check stops.
 - `ServiceAccountToken`: a Google account of the server's own, signed in with its key.
 Nothing here writes to Drive: only the read-only scopes are ever asked for.
 
@@ -182,21 +180,6 @@ class TokenSource(Protocol):
     def email(self) -> str | None: ...
 
     async def get(self) -> str: ...
-
-
-class UserAccessToken:
-    """A person's own read-only access, given for one check. Kept in memory only."""
-
-    def __init__(self, token: str, email: str) -> None:
-        self._token = token
-        self._email = email
-
-    @property
-    def email(self) -> str | None:
-        return self._email
-
-    async def get(self) -> str:
-        return self._token
 
 
 class KeptUserAccess:
@@ -382,12 +365,6 @@ class GoogleDriveClient:
         return cls(ServiceAccountToken(info, http), http, **options)
 
     @classmethod
-    def for_user(
-        cls, token: str, email: str, http: httpx.AsyncClient | None = None, **options: Any
-    ) -> "GoogleDriveClient":
-        return cls(UserAccessToken(token, email), http, **options)
-
-    @classmethod
     def for_kept_permission(
         cls,
         permission: str,
@@ -420,8 +397,8 @@ class GoogleDriveClient:
             break
         if response.status_code == 401:
             raise AccessExpiredError(
-                "Google stopped accepting the access this check was started with (it lasts about "
-                "an hour). Press Check now again to read the rest."
+                "Google stopped accepting the access this check was reading with. Press Check now "
+                "again to read the rest."
             )
         if response.status_code >= 400:
             raise self._refusal(response)

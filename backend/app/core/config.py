@@ -353,8 +353,8 @@ class Settings(BaseSettings):
     # same pipeline as an upload. Off until switched on.
     drive_enabled: bool = False
     # Whose Google access reads the links (ADR 0021):
-    # - "user": the manager or admin who presses "Check now" gives read-only Google access for that
-    #   one check (about an hour). Needs nothing from IT; there is no automatic daily check.
+    # - "user": each person who presses "Check now" allows read-only Google access once; the server
+    #   keeps it encrypted and reads with it. Needs nothing from IT; no automatic daily check.
     # - "service_account": a Google account of the server's own, with a key below; links are shared
     #   with its address and checked every `drive_check_hours`.
     drive_access: Literal["user", "service_account"] = "user"

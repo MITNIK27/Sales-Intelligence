@@ -5,8 +5,7 @@ Whose Google access reads the links is one setting, `drive_access` (ADR 0021), a
 care which:
 - "user": each person allows read-only Drive once, in Google's window; the lasting permission is
   kept encrypted (`connection.py`) and every check they start reads with it, without asking again.
-  There is no automatic daily check. (Checks queued before this, with an hour's access in
-  `drive_access_grants`, are still read with that.)
+  There is no automatic daily check.
 - "service_account": the server's own Google account; checked every `drive_check_hours`."""
 
 import uuid
@@ -16,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,7 +35,6 @@ from app.modules.drive.models import (
     ACCESS_UNSUPPORTED,
     FILE_EXCLUDED,
     FILE_SKIPPED,
-    DriveAccessGrant,
     DriveFile,
     DriveSource,
 )
@@ -414,20 +412,6 @@ async def _latest_job(
     ).scalar_one_or_none()
 
 
-async def purge_spent_grants(session: AsyncSession) -> int:
-    """Deletes a person's Google access left behind: its check has ended, or it has run out."""
-    ended = select(Job.id).where(Job.status.in_((STATUS_DONE, STATUS_FAILED)))
-    result = await session.execute(
-        delete(DriveAccessGrant).where(
-            or_(
-                DriveAccessGrant.expires_at <= datetime.now(UTC),
-                DriveAccessGrant.job_id.in_(ended),
-            )
-        )
-    )
-    return int(getattr(result, "rowcount", 0) or 0)
-
-
 async def start_sync(
     session: AsyncSession,
     organization_id: uuid.UUID,
@@ -436,13 +420,12 @@ async def start_sync(
     reader: tuple[uuid.UUID, str] | None = None,
 ) -> Job:
     """Queues a check of every link (or one), unless a check is already waiting or running: then
-    that one is returned, so pressing the button twice never doubles the work (and the second
-    access given is not kept). A check whose worker has gone is closed and replaced. `reader` is
+    that one is returned, so pressing the button twice never doubles the work. A check whose
+    worker has gone is closed and replaced. `reader` is
     who checks and their Google account, with DRIVE_ACCESS=user: the job holds only who it is, and
     the worker reads with that person's kept permission."""
     if source_id is not None:
         await get_source(session, organization_id, source_id)
-    await purge_spent_grants(session)
     active = await _latest_job(session, organization_id, STATUS_PENDING, STATUS_RUNNING)
     if active is not None:
         if not (active.status == STATUS_RUNNING and await worker_state(session) == "dead"):
@@ -464,7 +447,7 @@ StopOutcome = Literal["none", "withdrawn", "stopping", "closed"]
 
 async def stop_sync(session: AsyncSession, organization_id: uuid.UUID) -> StopOutcome:
     """A person stops the check that is waiting or running.
-    - "withdrawn": it had not started; it is removed (a person's Google access goes with it).
+    - "withdrawn": it had not started; it is removed.
     - "stopping": it is running; it ends after the file it is on, keeping everything read so far.
     - "closed": it was marked running but its worker is gone; it is closed.
     - "none": there was nothing to stop."""
@@ -487,7 +470,6 @@ async def stop_sync(session: AsyncSession, organization_id: uuid.UUID) -> StopOu
         active.finished_at = datetime.now(UTC)
         active.error = "Stopped by a person. The worker was not running, so it had stalled."
         await session.flush()
-        await purge_spent_grants(session)
         return "closed"
     active.payload = {**(active.payload or {}), STOP_REQUESTED: True}
     await session.flush()
@@ -529,10 +511,9 @@ def _aware(moment: datetime) -> datetime:
 
 
 async def queue_sync_if_due(session: AsyncSession, organization_id: uuid.UUID) -> bool:
-    """The worker's housekeeping: clears a person's access left behind, and queues the daily check
-    (service account only: a person's access is given for one check). Never queues anything while
-    Drive is off or not set up."""
-    await purge_spent_grants(session)
+    """The worker's housekeeping: queues the daily check (service account only: with a person's
+    access, a check runs when that person presses Check). Never queues anything while Drive is off
+    or not set up."""
     settings = get_settings()
     setup = setup_state(settings)
     if not setup.ready or setup.access != ACCESS_SERVICE_ACCOUNT:
@@ -563,31 +544,11 @@ async def sync_status(session: AsyncSession, organization_id: uuid.UUID) -> dict
     }
 
 
-async def _take_grant(session: AsyncSession, job: Job) -> DriveClient:
-    """The person's access for this check, out of the table at once (committed), so it is held in
-    the worker's memory only from here on, whatever happens to the check."""
-    grant = (
-        await session.execute(select(DriveAccessGrant).where(DriveAccessGrant.job_id == job.id))
-    ).scalar_one_or_none()
-    if grant is None:
-        raise NotConfiguredError(
-            "This check has no Google access to read with. Press Check now again."
-        )
-    token, email, expires_at = grant.access_token, grant.account_email, _aware(grant.expires_at)
-    await session.delete(grant)
-    await session.commit()
-    if expires_at <= datetime.now(UTC):
-        raise NotConfiguredError(
-            "The Google access for this check ran out before it started. Press Check now again."
-        )
-    return GoogleDriveClient.for_user(token, email)
-
-
 async def process_sync_drive_job(
     session: AsyncSession, job: Job, progress: Progress | None = None
 ) -> dict[str, Any]:
-    """The worker's handler. Fails with a plain reason when Drive is off or not set up, or when a
-    person's access is missing or has run out."""
+    """The worker's handler. Fails with a plain reason when Drive is off or not set up, or when
+    the check names no person to read as, or their permission is gone."""
     settings = get_settings()
     if not settings.drive_enabled:
         raise NotConfiguredError("Google Drive is switched off on this server.")
@@ -597,7 +558,11 @@ async def process_sync_drive_job(
         client = await connection.client_for(session, settings, uuid.UUID(str(reader_id)))
         await session.commit()  # when it was last used, saved before the long read
     elif settings.drive_access == ACCESS_USER:
-        client = await _take_grant(session, job)
+        # Every check started from the panel names its person; one queued another way (or before
+        # permissions were kept) has no Google access to read with.
+        raise NotConfiguredError(
+            "This check has no Google access to read with. Press Check now again."
+        )
     else:
         client = make_client(settings)
         if client is None:

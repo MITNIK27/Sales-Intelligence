@@ -56,8 +56,6 @@ WIPE_TABLES = (
     "companies",
     "ingestion_runs",
     "ingestion_run_companies",
-    # A person's Google access for one Drive check: short-lived, tied to its job, never kept.
-    "drive_access_grants",
     # People's kept Google Drive permissions: they belong to the people, and test data is reset.
     "drive_connections",
     "jobs",

@@ -567,8 +567,8 @@ library until the Expona decision. See [ADR 0021](decisions/0021-google-drive-li
   encrypted (`DRIVE_TOKEN_KEY`, migration `a7d3e9c2f518` adds `drive_connections`), and later checks
   and sign-ins never ask again. It is refused unless given to this app, by the signed-in person's
   own account, for reading only; it is cancelled at Google and deleted when the person is switched
-  off, and forgotten when Google stops accepting it. `drive_access_grants` is no longer written and
-  is dropped by a later migration.
+  off, and forgotten when Google stops accepting it. `drive_access_grants` is no longer used; migration
+  `b5e8c1f3a926` drops it.
 - **Safety review** (2026-12-21): database errors carry no values into logs (a failed read logs the
   document, version and step); one log line is capped at 2,000 characters. Reps upload, add Drive
   links and check their own; deleting documents and managing links (check all, stop, pause, remove,

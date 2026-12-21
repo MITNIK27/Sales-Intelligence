@@ -56,7 +56,8 @@ already lives.
      `.env` could read what connected people can open, until it is cancelled; InfoBeans IT should know
      SI keeps this access. Nothing from IT is needed to run it, but there is no automatic daily check,
      and what is read depends on what that person can open (the result says whose access was used).
-     (Before 2026-12-21 each check carried an hour's access in `drive_access_grants`, to be removed.)
+     (Before 2026-12-21 each check carried an hour's access in `drive_access_grants`; migration
+     `b5e8c1f3a926` dropped that table.)
    - **Later, with IT: `service_account`**, or a reader account of our own in the Workspace with a
      group as the address owners share with. Checked every `drive_check_hours`. The key
      (`DRIVE_SERVICE_ACCOUNT_*`) never goes in a release zip.

@@ -616,14 +616,9 @@ read is held for 24 hours so it can be run again); what remains is the text the 
   `revision_key` (the revision, or the modified time for Google's own files: what is compared to
   decide whether to read it again), `document_id` (FK, set null on delete), `web_links` (addresses in
   a sheet that are not Drive links, kept as not read) and `extra`. Nothing here is written by a model.
-- `drive_access_grants` (migration `f4c1a8e2d703`): a person's read-only Google access for one check
-  (`DRIVE_ACCESS=user`), from the click until the worker starts it. `job_id` (FK to `jobs`, unique,
-  cascade), `account_email` (whose access, as Google said), `access_token`, `expires_at` (indexed),
-  `created_by`. The worker deletes its row as the check starts; rows whose check ended or whose time
-  ran out are deleted by housekeeping and by the next check. Never in a job payload, never returned
-  by the API, wiped by the test-data reset. The job's payload keeps only `read_as` (the email).
-  No longer written since `drive_connections` (2026-12-21); checks queued before still use it. To be
-  dropped in a later migration (expand, then contract).
+- `drive_access_grants` (migration `f4c1a8e2d703`, dropped by `b5e8c1f3a926`): held a person's
+  hour of read-only Google access for one check, from the click until the worker started it.
+  Replaced by `drive_connections` (expand on 2026-12-21, then contract).
 - `drive_connections` (migration `a7d3e9c2f518`): each person's kept read-only Google permission for
   Drive, Sheets and Slides (`DRIVE_ACCESS=user`), given once so checks never ask again. `user_id`
   (FK to `users`, unique, cascade), `account_email` (whose Google account, checked to be the person's

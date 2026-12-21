@@ -349,8 +349,9 @@ Whose Google access reads the links is one setting, `DRIVE_ACCESS` (ADR 0021):
   `reader_user_id` in the job; the worker decrypts the permission (`connection.client_for`) and makes an
   hour's access from it, renewed when it runs out (`KeptUserAccess`), so a long check is not cut off.
   Switching a person off cancels and deletes it; when Google no longer accepts it, it is forgotten and
-  the next Check asks again. SI's own sign-in (Firebase) is unchanged. No daily check. (Checks queued
-  before this read with an hour's access waiting in `drive_access_grants`.)
+  the next Check asks again. SI's own sign-in (Firebase) is unchanged. No daily check. A check that
+  names no person refuses and asks to press Check again. (Before this, each check carried an hour's
+  access in `drive_access_grants`; migration `b5e8c1f3a926` dropped that table.)
 - `service_account`: the server's own account (`DRIVE_SERVICE_ACCOUNT_*`, `make_client`), checked
   every `drive_check_hours`; a reader account of our own may take its place.
 A check commits as it goes (after each file, and as soon as a link's own row is saved) and never holds

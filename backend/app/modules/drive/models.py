@@ -106,26 +106,6 @@ class DriveFile(Base, TimestampMixin, UpdatedAtMixin):
     extra: Mapped[dict[str, Any] | None] = mapped_column(JsonB)
 
 
-class DriveAccessGrant(Base, TimestampMixin):
-    """The read-only Google access a person gave when pressing "Check now" (DRIVE_ACCESS=user),
-    waiting for the worker to start that check. It is never put in the job's payload (jobs are kept
-    for good): the worker takes it out of this table as the check starts and keeps it in memory
-    only. One left behind (the worker was down) is deleted once its check has ended or the
-    access has run out, which Google ends after about an hour anyway."""
-
-    __tablename__ = "drive_access_grants"
-    __table_args__ = (UniqueConstraint("job_id"),)
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
-    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
-    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
-    # Whose access it is, as Google said when the person gave it.
-    account_email: Mapped[str] = mapped_column(String(255))
-    access_token: Mapped[str] = mapped_column(Text)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
-
-
 class DriveConnection(Base, TimestampMixin, UpdatedAtMixin):
     """A person's lasting read-only Google permission for Drive, Sheets and Slides (DRIVE_ACCESS=
     user, ADR 0021). Given once in a Google window and kept, so checks never ask again; replaced

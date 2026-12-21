@@ -14,7 +14,7 @@ calls a model, and nothing is ever written to Drive.
 One bad link or file never stops the run: each file is read inside its own savepoint, and what went
 wrong is recorded on it in words a person can act on. Two things stop it early, and what was read so
 far is kept either way: a person pressing Stop (`should_stop`), and Google no longer accepting the
-access the check was started with (a person's lasts about an hour).
+access the check reads with (a person's kept permission revoked, or the server's key withdrawn).
 
 It commits as it goes (after each file, and as soon as a link's own row is saved), never holding a
 long transaction open: a check can take minutes, and every row it had touched would stay locked, so
