@@ -50,15 +50,7 @@ UNMEASURED: dict[str, str] = {}
 
 # Tasks that exist and have cases but whose first report has not been committed yet. Run
 # `python -m evals.run --task <task> --yes`, commit the report, and take the task off this list.
-AWAITING_FIRST_REPORT = {
-    "opportunity_assessment": "run it once with real models and commit the report",
-    "contact_relevance": "run it once with real models and commit the report",
-    "role_relevance": "run it once with real models and commit the report",
-    "pitch_need": "run it once with real models and commit the report",
-    "draft_from_chain": "run it once with real models and commit the report",
-    "writing_style": "run it once with real models and commit the report",
-    "learn_style": "run it once with real models and commit the report",
-}
+AWAITING_FIRST_REPORT: dict[str, str] = {}
 
 _VERSION = re.compile(r'^[A-Z_]*PROMPT_VERSION = "', re.MULTILINE)
 

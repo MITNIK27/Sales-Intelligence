@@ -72,6 +72,12 @@ class DocumentOut(BaseModel):
     # document, and how many knowledge cards it has that are not hidden.
     summary: str | None = None
     card_count: int = 0
+    # Phase 11: "upload" or "drive". A Drive document keeps its link, when Drive says it last
+    # changed, and the business unit of the link it came from.
+    source: str = "upload"
+    source_url: str | None = None
+    source_modified_at: datetime | None = None
+    business_unit: str | None = None
     created_at: datetime
     updated_at: datetime
 

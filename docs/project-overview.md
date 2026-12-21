@@ -97,8 +97,8 @@ InfoBeans' sales team first; the data model is multi-tenant so it could later se
 - Free-tier limits cap how many companies are drafted per run.
 - Most language tasks still use Gemini; Groq is used by the offerings importer.
 - Reporting on which email wording works best is not built, although the data is captured.
-- The eval set is small (68 cases, thirteen tasks) and accuracy against real labelled companies is
-  not measured yet; three tasks are waiting for a first report.
+- The eval set is small (82 hand-written cases, seventeen tasks; every task has a report for its
+  current prompt) and accuracy against real labelled companies is not measured yet.
 - CI effectively runs only the governance checks, because the unit and frontend tests are
   git-ignored. Hiring coverage in opportunity research is partial (many companies use their own
   career sites).

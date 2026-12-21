@@ -23,6 +23,7 @@ from app.modules.documents.schemas import (
     SearchHitOut,
     SearchOut,
 )
+from app.modules.drive.service import forget_document
 
 # Open even while documents are switched off, so the screen can say so instead of failing.
 status_router = APIRouter(prefix="/documents", tags=["documents"])
@@ -83,7 +84,7 @@ def _refusal(exc: Exception) -> HTTPException:
         return HTTPException(status_code=404, detail="Document not found.")
     if isinstance(exc, service.CardNotFoundError):
         return HTTPException(status_code=404, detail="Card not found.")
-    if isinstance(exc, service.CannotReprocessError):
+    if isinstance(exc, service.CannotReprocessError | service.DocumentBusyError):
         return HTTPException(status_code=409, detail=str(exc))
     return HTTPException(status_code=400, detail=str(exc))
 
@@ -93,6 +94,7 @@ _REFUSALS = (
     service.DuplicateDocumentError,
     service.DocumentNotFoundError,
     service.CannotReprocessError,
+    service.DocumentBusyError,
     service.UnknownOfferingError,
     service.CardNotFoundError,
 )
@@ -327,6 +329,9 @@ async def update_card(
 )
 async def delete_document(document_id: uuid.UUID, session: AsyncSession = Depends(get_db)) -> None:
     try:
+        # A document read from Google Drive would come straight back at the next check: the files
+        # that led to it are marked as taken out first.
+        await forget_document(session, DEFAULT_ORGANIZATION_ID, document_id)
         await service.delete_document(session, DEFAULT_ORGANIZATION_ID, document_id)
     except _REFUSALS as exc:
         raise _refusal(exc) from exc

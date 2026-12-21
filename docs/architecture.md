@@ -321,6 +321,50 @@ short rules about form, and code leaves out any rule that names a person or comp
 claim. The person accepts, edits or removes each; accepted rules join their style in the email and
 rewrite prompts. The page also shows how much they change each email, month by month.
 
+## Google Drive Links (ADR 0021)
+
+Sales material lives in Google Drive as separate links (decks, folders, sheets) across the five
+business units. Anyone adds links on the Documents page, each with its business unit, and checks
+the links they added (`documents.add_drive_link`); managers and admins check all, pause, remove and
+take files out (`documents.manage_drive`, `drive/service.py`). The worker's `sync_drive` job (on "Check
+now", and daily with a service account) reads them read-only (`drive/sync.py`): it checks each link can be opened, lists a
+folder a few levels down, and compares what Drive says last changed with what it recorded, so an
+unchanged file is never downloaded. A new file goes through `create_document`, a changed one through
+`add_version`, exactly like an upload, so reading, passages, cards and the Gemini-only rule are the
+same. Google Docs and Slides are exported to Word and PowerPoint (a deck whose export Google refuses
+as over 10 MB is read through the Slides API instead, `drive/slides.py`: a "Slide N" section per slide
+with text, tables and speaker notes, no pictures; the file's row says so); a Sheet is read cell by cell
+(`drive/sheets.py`) into Markdown, one section per tab and one paragraph per row with its column
+names, and its Drive links become links of their own, one level deep. A file gone from Drive is
+marked removed and its document kept; a file a person takes out (or deletes on the Documents page) is
+not read again until let back in. One bad link or file never stops the run.
+
+Whose Google access reads the links is one setting, `DRIVE_ACCESS` (ADR 0021):
+- `user` (today): each person allows read-only Drive, Sheets and Slides once. Their first Check opens
+  Google's window (`auth/googleDrive.ts`, Google's sign-in script, code flow); the one-time code goes to
+  `POST /drive/connection`, which turns it into a lasting permission (`drive/connection.py`), refuses it
+  unless Google says it was given to this app, by the signed-in person's own account, for reading only
+  (`drive/client.py::check_user_access`), and keeps it in `drive_connections`, encrypted with
+  `DRIVE_TOKEN_KEY`. After that Check starts at once, signing out included. `POST /drive/sync` puts only
+  `reader_user_id` in the job; the worker decrypts the permission (`connection.client_for`) and makes an
+  hour's access from it, renewed when it runs out (`KeptUserAccess`), so a long check is not cut off.
+  Switching a person off cancels and deletes it; when Google no longer accepts it, it is forgotten and
+  the next Check asks again. SI's own sign-in (Firebase) is unchanged. No daily check. (Checks queued
+  before this read with an hour's access waiting in `drive_access_grants`.)
+- `service_account`: the server's own account (`DRIVE_SERVICE_ACCOUNT_*`, `make_client`), checked
+  every `drive_check_hours`; a reader account of our own may take its place.
+A check commits as it goes (after each file, and as soon as a link's own row is saved) and never holds
+one long transaction: a check can take minutes, and every row it touched would otherwise stay locked,
+so pausing or removing a link, or taking a file out, would wait behind it and time out. **Stop**
+(`POST /drive/sync/stop`) withdraws a check that has not started (a person's Google access goes with
+it), or sets `stop_requested` on the running job; the check looks for it before each file, ends after
+the file it is on and keeps everything read, and the next "Check now" carries on (unchanged files are
+not downloaded again). A link paused while a check runs is left after the file it is on. A change that
+still meets a lock answers 409 "try again in a few seconds" instead of a 500.
+
+Until Drive is switched on (`DRIVE_ENABLED`), links can be added but nothing is read, and the panel
+says why.
+
 ## How a Draft Is Written
 
 `draft/` builds the prompt from small, reviewable pieces. The email type (first touch, follow-up 1,
@@ -351,11 +395,15 @@ G1 to G10; decision record [ADR 0014](decisions/0014-ai-governance.md)). Two pie
   suggestions, knowledge cards, picture descriptions, contact relevance, role relevance, the pitch's
   need sentences, the email from a pitch, a person's writing style, rules learned from edits) with 82 hand-written cases (injection, grounding, a few
   accuracy checks), graders, committed reports in `evals/reports/`, and a runner
-  (`python -m evals.run`, a dry run by default, `--yes` to call real models, `--repeat`). Ten tasks
-  have reports (latest per task: 57 of 58 cases passed); seven (opportunity assessment, contact
-  relevance, role relevance, pitch need, email from a pitch, writing style, learning from edits) wait for a first run with real models,
-  listed in `AWAITING_FIRST_REPORT`, and that list may only shrink. The rewrite prompt is at
-  `v3` (ADR 0019) and needs a new `draft_refine` report before release. Accuracy against
+  (`python -m evals.run`, a dry run by default, `--yes` to call real models, `--repeat`). Every one
+  of the seventeen tasks has a report for its current prompt version (`AWAITING_FIRST_REPORT` is
+  empty). The first runs of 2026-12-21 changed four prompts: the rewrite (`v4`) and the email
+  from a pitch (`v2`) followed a claim planted in a writing-style rule, so both now say the style
+  is no source of facts and skip such a rule; writing style (`v2`) copied "We helped" into phrases;
+  learning from edits (`v2`) now quotes the words a habit is about. They also found that the pitch
+  need and contact relevance steps dropped answers whose label the model wrote differently ("[S1]",
+  or the item's own text); `app/modules/llm/labels.py` now reads labels for them and the offering
+  fit alike. Accuracy against
   real labelled companies needs labels from the team and is not measured yet.
 
 **CI** (`.github/workflows/ci.yml`) runs on push to main and on pull requests: `ruff`, `mypy` and

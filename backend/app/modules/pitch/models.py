@@ -41,7 +41,8 @@ class PitchChain(Base, TimestampMixin, UpdatedAtMixin):
     - need: the chosen signal's need (a copy, so it reads on its own), or null;
     - offering: {product_id, name, kind, band, score, reasoning};
     - proof: {chosen, alternatives}, each a card {card_id, document_id, document_name, version,
-      uploaded_at, locator, kind, statement, quote, client, industry, about_offering};
+      uploaded_at, locator, kind, statement, quote, client, industry, about_offering, and for a
+      Drive document source, source_url, source_modified_at};
     - ask: {text, role, edited}.
     A missing chosen value is null. `checks` lists, in plain words, every check that failed (empty
     when all passed); a chain approved with checks still listed was approved with known gaps."""

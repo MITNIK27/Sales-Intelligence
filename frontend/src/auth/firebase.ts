@@ -20,7 +20,7 @@ const config = {
 
 // The Google Workspace domain offered first in Google's account picker. The server enforces the
 // real rule (AUTH_ALLOWED_DOMAINS); this only saves picking the right account.
-const HOSTED_DOMAIN = "infobeans.com";
+export const HOSTED_DOMAIN = "infobeans.com";
 
 export const firebaseConfigured = Boolean(
   config.apiKey && config.authDomain && config.projectId,

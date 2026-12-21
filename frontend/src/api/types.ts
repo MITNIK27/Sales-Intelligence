@@ -1053,6 +1053,10 @@ export type PitchProof = {
   client: string | null;
   industry: string | null;
   about_offering: boolean;
+  // Phase 11: a document read from Google Drive carries its link and when Drive says it changed.
+  source?: "upload" | "drive";
+  source_url?: string | null;
+  source_modified_at?: string | null;
 };
 
 export type PitchOffering = {
@@ -1337,8 +1341,105 @@ export type LibraryDocument = {
   // The model-written summary of the version in use, and how many of its cards are not hidden.
   summary?: string | null;
   card_count?: number;
+  // Phase 11: where it came from. A Drive document keeps its link, when Drive says it last
+  // changed, and the business unit of the link it came from.
+  source?: DocumentSource;
+  source_url?: string | null;
+  source_modified_at?: string | null;
+  business_unit?: BusinessUnit | null;
   created_at: string;
   updated_at: string;
+};
+
+export type DocumentSource = "upload" | "drive";
+
+// Google Drive links as a source of documents (Phase 11); mirrors backend/app/modules/drive.
+export type BusinessUnit =
+  "storage" | "servicenow" | "salesforce" | "bfsi" | "aile";
+export type DriveLinkKind =
+  "doc" | "slides" | "sheet" | "file" | "folder" | "unsupported";
+export type DriveAccess =
+  "pending" | "ok" | "not_shared" | "unsupported" | "error";
+export type DriveFileState =
+  "synced" | "skipped" | "failed" | "removed" | "excluded";
+
+export type DriveSyncResult = {
+  links: number;
+  not_shared: number;
+  new: number;
+  changed: number;
+  unchanged: number;
+  skipped: number;
+  failed: number;
+  removed: number;
+  links_found: number;
+  stopped_at_limit: boolean;
+  // Google stopped accepting the access part-way (a person's lasts about an hour).
+  access_ran_out?: boolean;
+  // A person pressed Stop: what was read is kept, the rest is read by the next check.
+  stopped?: boolean;
+  problems: string[];
+};
+
+// Whose Google access reads the links: the person who presses "Check now", or the server's own
+// Google account (a service account, checked every day).
+export type DriveAccessMode = "user" | "service_account";
+
+export type DriveStatusInfo = {
+  enabled: boolean;
+  access: DriveAccessMode;
+  // Drive can be read; when false, `problem` says why.
+  ready: boolean;
+  // Service account only: the address every link must be shared with (Viewer).
+  account_email: string | null;
+  problem: string | null;
+  business_units: Record<BusinessUnit, string>;
+  running: boolean;
+  // Stop was pressed: the check ends after the file it is on.
+  stop_requested: boolean;
+  job_id: string | null;
+  progress: { done?: number; total?: number } | null;
+  last_checked_at: string | null;
+  last_result: DriveSyncResult | null;
+  // Whose Google access the last finished check read with.
+  last_read_as: string | null;
+  last_error: string | null;
+  // DRIVE_ACCESS=user: this person's read-only Google permission is kept, so Check starts at once;
+  // and the app's Google ID, to open Google's window when it is not.
+  connected: boolean;
+  google_client_id: string | null;
+};
+
+export type DriveSourceInfo = {
+  id: string;
+  url: string;
+  kind: DriveLinkKind;
+  business_unit: BusinessUnit;
+  title: string | null;
+  enabled: boolean;
+  access_state: DriveAccess;
+  last_checked_at: string | null;
+  last_status: string | null;
+  // 0 for a link a person added; 1 for one found inside a sheet.
+  depth: number;
+  found_via_id: string | null;
+  // Who added it: a rep may check only the links they added.
+  created_by: string | null;
+  created_at: string;
+  files: Partial<Record<DriveFileState, number>>;
+};
+
+export type DriveFileInfo = {
+  id: string;
+  drive_id: string;
+  name: string;
+  mime_type: string;
+  state: DriveFileState;
+  reason: string | null;
+  modified_time: string | null;
+  last_checked_at: string | null;
+  document_id: string | null;
+  web_links: string[] | null;
 };
 
 export type DocumentVersionInfo = {

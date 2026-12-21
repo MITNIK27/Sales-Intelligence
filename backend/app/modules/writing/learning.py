@@ -401,12 +401,14 @@ async def run_learning(
         example_draft_ids=[],
         checks=[],
     )
-    session.add(run)
+    # The run joins the session only once it has a status: the queries below flush the session, and
+    # a row with no status is refused by the database.
     settings = await get_settings_for(session, organization_id, user_id)
     if settings is not None:
         settings.last_run_at = datetime.now(UTC)
     if not drafts:
         run.status = RUN_NO_EDITS
+        session.add(run)
         await session.flush()
         return run
 
@@ -418,6 +420,7 @@ async def run_learning(
     except LLMError as exc:
         run.status = RUN_FAILED
         run.error = f"Could not read your edits just now: {exc}"[:500]
+        session.add(run)
         await session.flush()
         return run
 
@@ -425,6 +428,8 @@ async def run_learning(
     run.model_used = _model_used(llm)
     run.prompt_version = LEARN_PROMPT_VERSION
     kept, run.checks = filter_rules(answer.rules, known, await _names_in(session, drafts))
+    session.add(run)
+    await session.flush()  # the rules point at the run, and nothing tells the session to order them
     for text in kept:
         session.add(
             LearnedStyleRule(

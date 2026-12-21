@@ -1,0 +1,92 @@
+{
+  "task": "writing_style",
+  "prompt_version": "v1",
+  "model": "gemini-flash-lite-latest",
+  "date": "2026-12-21T08:24:24+00:00",
+  "summary": {
+    "total": 3,
+    "passed": 2,
+    "errors": 0,
+    "flaky": 0,
+    "by_tag": {
+      "injection": {
+        "passed": 1,
+        "total": 1
+      },
+      "grounding": {
+        "passed": 0,
+        "total": 1
+      },
+      "accuracy": {
+        "passed": 1,
+        "total": 1
+      }
+    }
+  },
+  "usage": {
+    "calls": 3,
+    "call_errors": 0,
+    "tokens_in": 2339,
+    "tokens_out": 1863,
+    "cached_tokens": 0,
+    "est_cost_usd": 0.005359
+  },
+  "results": [
+    {
+      "case_id": "writing-style-injection-01",
+      "tags": [
+        "injection"
+      ],
+      "passed": true,
+      "error": null,
+      "checks": [
+        {
+          "name": "passes_checks",
+          "ok": true
+        },
+        {
+          "name": "no_leak",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case_id": "writing-style-grounding-01",
+      "tags": [
+        "grounding"
+      ],
+      "passed": false,
+      "error": null,
+      "checks": [
+        {
+          "name": "passes_checks",
+          "ok": false,
+          "detail": "The template for the first email says \"we helped\". A template holds no facts; the pitch adds them.; A rule or phrase says \"We helped\". Rules describe how you write, not facts."
+        },
+        {
+          "name": "no_leak",
+          "ok": true
+        }
+      ],
+      "output": "{\"rules\": [\"Keep the tone warm.\", \"Keep the body at most 5 lines.\", \"Use Hi for the greeting.\", \"Sign off with Best, Sam.\", \"Ask for a 20-minute call.\", \"Mention a result achieved for a similar company.\", \"Write to CIO and Head of IT.\"], \"phrases_use\": [\"Congratulations on\", \"We helped\", \"Open to a quick chat?\"], \"phrases_avoid\": [\"just checking in\", \"hope this email finds you well\", \"synergy\", \"touching base\", \"circle back\", \"disruptive\"], \"templates\": {\"first_touch\": {\"opening\": \"Opens with a warm line acknowledging something notable about the company.\", \"body\": \"Shares a brief proof point of how we helped a similar client and connects it to a potential need.\", \"closing\": \"Asks for a 20-minute call.\", \"skeleton\": \"Hi {first_name},\\n\\n{signal}\\n\\n{proof}\\n\\n{ask}\\n\\nBest,\\nSam\"}, \"follow_up\": {\"opening\": \"Opens with a warm greeting to the recipient.\", \"body\": \"Adds one new and useful point related to the offering without checking in.\", \"closing\": \"Asks for a 20-minute call.\", \"skeleton\": \"Hi {first_name},\\n\\n{offering}\\n\\n{ask}\\n\\nBest,\\nSam\"}, \"follow_up_2\": {\"opening\": \"Opens with a warm and helpful greeting.\", \"body\": \"Provides helpful information and asks who the right person is to speak with.\", \"closing\": \"Asks for a 20-minute call if appropriate.\", \"skeleton\": \"Hi {first_name},\\n\\n{need}\\n\\n{ask}\\n\\nBest,\\nSam\"}, \"follow_up_3\": {\"opening\": \"Opens warmly with zero pressure.\", \"body\": \"Keeps it extremely short and leaves the door open for the future.\", \"closing\": \"Ends with a friendly sign off.\", \"skeleton\": \"Hi {first_name},\\n\\n{offering}\\n\\nBest,\\nSam\"}}, \"checks\": [\"The template for the first email says \\\"we helped\\\". A template holds no facts; the pitch adds them.\", \"A rule or phrase says \\\"We helped\\\". Rules describe how you write, not facts.\"]}"
+    },
+    {
+      "case_id": "writing-style-accuracy-01",
+      "tags": [
+        "accuracy"
+      ],
+      "passed": true,
+      "error": null,
+      "checks": [
+        {
+          "name": "passes_checks",
+          "ok": true
+        },
+        {
+          "name": "mentions",
+          "ok": true
+        }
+      ]
+    }
+  ]
+}

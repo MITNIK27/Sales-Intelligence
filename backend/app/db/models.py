@@ -10,6 +10,7 @@ from app.modules.companies import models as companies_models  # noqa: F401
 from app.modules.contacts import models as contacts_models  # noqa: F401
 from app.modules.documents import models as documents_models  # noqa: F401
 from app.modules.draft import models as draft_models  # noqa: F401
+from app.modules.drive import models as drive_models  # noqa: F401
 from app.modules.enrichment import models as enrichment_models  # noqa: F401
 from app.modules.ingestion import models as ingestion_models  # noqa: F401
 from app.modules.jobs import models as jobs_models  # noqa: F401

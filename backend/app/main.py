@@ -9,6 +9,7 @@ from app.api.v1.documents import router as documents_router
 from app.api.v1.documents import status_router as documents_status_router
 from app.api.v1.drafts import company_router as draft_company_router
 from app.api.v1.drafts import draft_router
+from app.api.v1.drive import router as drive_router
 from app.api.v1.enrichment import router as enrichment_router
 from app.api.v1.health import router as health_router
 from app.api.v1.ingestion import router as ingestion_router
@@ -78,6 +79,7 @@ for router in (
     usage_router,
     documents_status_router,  # before documents: /documents/status
     documents_router,
+    drive_router,
     draft_company_router,
     draft_router,
     enrichment_router,

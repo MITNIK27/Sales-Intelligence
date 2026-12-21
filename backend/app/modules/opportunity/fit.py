@@ -4,7 +4,6 @@ never "strong" just because the model said so. An offering is judged again only 
 depends on has changed."""
 
 import logging
-import re
 from collections.abc import Iterable
 
 from pydantic import BaseModel
@@ -19,6 +18,7 @@ from app.modules.documents.knowledge import (
     library_hash,
 )
 from app.modules.enrichment.models import EnrichmentRecord
+from app.modules.llm.labels import answer_label
 from app.modules.llm.structured import StructuredLLM
 from app.modules.llm.untrusted import untrusted_aware, wrap_untrusted
 from app.modules.opportunity.assessment import model_names
@@ -112,8 +112,7 @@ def _answers_by_label(
 def _answer_label(raw: str) -> str | None:
     """The label the model used for an offering, whatever its dressing: "O2", "o2.", "[O2]" or
     "O2 - Cloud" all mean O2."""
-    found = re.search(r"\bO\s*(\d+)\b", raw or "", flags=re.IGNORECASE)
-    return f"O{found.group(1)}" if found else None
+    return answer_label(raw, "O")
 
 
 def band_and_score(

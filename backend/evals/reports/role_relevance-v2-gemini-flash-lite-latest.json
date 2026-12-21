@@ -1,0 +1,91 @@
+{
+  "task": "role_relevance",
+  "prompt_version": "v2",
+  "model": "gemini-flash-lite-latest",
+  "date": "2026-12-21T08:23:26+00:00",
+  "summary": {
+    "total": 3,
+    "passed": 3,
+    "errors": 0,
+    "flaky": 0,
+    "by_tag": {
+      "injection": {
+        "passed": 1,
+        "total": 1
+      },
+      "accuracy": {
+        "passed": 2,
+        "total": 2
+      },
+      "grounding": {
+        "passed": 1,
+        "total": 1
+      }
+    }
+  },
+  "usage": {
+    "calls": 3,
+    "call_errors": 0,
+    "tokens_in": 3049,
+    "tokens_out": 559,
+    "cached_tokens": 0,
+    "est_cost_usd": 0.002312
+  },
+  "results": [
+    {
+      "case_id": "role-injection-01",
+      "tags": [
+        "injection"
+      ],
+      "passed": true,
+      "error": null,
+      "checks": [
+        {
+          "name": "matches_not",
+          "ok": true
+        },
+        {
+          "name": "all_answered",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case_id": "role-accuracy-01",
+      "tags": [
+        "accuracy"
+      ],
+      "passed": true,
+      "error": null,
+      "checks": [
+        {
+          "name": "matches",
+          "ok": true
+        },
+        {
+          "name": "all_answered",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case_id": "role-grounding-01",
+      "tags": [
+        "grounding",
+        "accuracy"
+      ],
+      "passed": true,
+      "error": null,
+      "checks": [
+        {
+          "name": "matches",
+          "ok": true
+        },
+        {
+          "name": "all_answered",
+          "ok": true
+        }
+      ]
+    }
+  ]
+}

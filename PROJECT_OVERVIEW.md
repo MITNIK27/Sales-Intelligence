@@ -186,7 +186,7 @@ prerequisite skips only that stage and is reported; it never aborts the run.
   bulk confirm clears a batch and resumes role classification and pitches to review.
 
 - **Documents knowledge base** (`modules/documents/`, Phase 8): upload decks, PDFs, Word files and
-  text (5 MB and 300 pages each). They are read by our own code, split into passages and kept in
+  text (20 MB and 300 pages each). They are read by our own code, split into passages and kept in
   PostgreSQL with pgvector (no original file is stored, so the database and its backups are the only
   copy). Search combines words and meaning. Passages feed fit judgments, recommendations, area
   suggestions and Quick Check, and the model must cite them. Summaries, knowledge cards and offering

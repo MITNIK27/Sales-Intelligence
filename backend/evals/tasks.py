@@ -1155,14 +1155,17 @@ async def _run_contact_relevance(case: Case, rt: Runtime) -> dict[str, Any]:
         [(label, contact) for label, _, contact in labelled],
     )
     out = await rt.llm.generate(prompt, relevance_module.RelevanceOut)
-    answers = {a.contact.strip(): a for a in out.contacts}
+    answers = relevance_module.answers_by_label(
+        out, [(label, contact) for label, _, contact in labelled]
+    )
     roles: dict[str, str] = {}
     reasoning: dict[str, str] = {}
     for label, key, _ in labelled:
         answer = answers.get(label)
         roles[key] = relevance_module._clean_role(answer.role) if answer else "not_assessed"
         reasoning[key] = answer.reasoning if answer else ""
-    return {"roles": roles, "reasoning": reasoning}
+    # The labels as the model wrote them, so a report shows why an answer did not match.
+    return {"roles": roles, "reasoning": reasoning, "_labels": [a.contact for a in out.contacts]}
 
 
 _CONTACT_RELEVANCE: dict[str, Handler] = {
@@ -1238,13 +1241,15 @@ async def _run_pitch_need(case: Case, rt: Runtime) -> dict[str, Any]:
         ),
         pitch_prompts.NeedsOut,
     )
-    answers = {a.signal.strip().upper(): a for a in out.needs}
+    answers = pitch_prompts.needs_by_label(out, [(label, s["text"]) for label, s in labelled])
     needs: dict[str, str] = {}
     for label, signal in labelled:
         answer = answers.get(label)
         needs[signal["id"]] = " ".join((answer.need if answer else "").split())
     return {
         "needs": needs,
+        # The labels as the model wrote them, so a report shows why an answer did not match.
+        "_labels": [a.signal for a in out.needs],
         "_signals": {s["id"]: f"{s['text']} {s.get('quote') or ''}" for _, s in labelled},
     }
 

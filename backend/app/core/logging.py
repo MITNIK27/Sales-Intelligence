@@ -46,6 +46,23 @@ class _HumanFormatter(logging.Formatter):
         return super().format(record)
 
 
+# One log line is at most this long: a net for anything that logs a big value (a page of text, a
+# whole response). The cause of a failure fits well within it.
+LOG_MESSAGE_MAX = 2000
+
+
+class _ShortenLongMessages(logging.Filter):
+    """Cuts a message over `LOG_MESSAGE_MAX` characters, so a log file keeps what went wrong and
+    where, never pages of data."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        if len(message) > LOG_MESSAGE_MAX:
+            record.msg = message[:LOG_MESSAGE_MAX] + " … shortened"
+            record.args = None
+        return True
+
+
 # The loggers uvicorn sets up for itself (they do not pass their records on to the root logger).
 # `uvicorn.error` passes its records up to `uvicorn`, so it needs none of its own.
 _UVICORN_LOGGERS = ("uvicorn", "uvicorn.access")
@@ -77,6 +94,7 @@ def _file_handler(name: str, directory: str) -> logging.Handler | None:
             color=False,
         )
     )
+    handler.addFilter(_ShortenLongMessages())
     setattr(handler, _FILE_HANDLER_TAG, True)
     return handler
 
@@ -94,6 +112,7 @@ def configure_logging(name: str | None = None) -> None:
         color=on_terminal,
     )
     handler.setFormatter(formatter)
+    handler.addFilter(_ShortenLongMessages())
 
     root = logging.getLogger()
     root.setLevel(settings.log_level)

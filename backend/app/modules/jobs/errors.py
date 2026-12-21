@@ -3,6 +3,8 @@ responses) goes to the log only; the screen gets a short sentence that says what
 
 from sqlalchemy.exc import IntegrityError
 
+from app.modules.usage.recorder import short_error
+
 # Exceptions whose own message was written for people, so it is shown as it is.
 _READABLE = (ValueError, LookupError)
 _MAX_LEN = 200
@@ -20,6 +22,26 @@ SLOW = "A data provider did not respond in time. Try again in a moment."
 def _is_unique_violation(exc: IntegrityError) -> bool:
     detail = f"{type(exc.orig).__name__} {exc.orig}".lower()
     return "unique" in detail or "duplicate key" in detail
+
+
+_LOG_MAX = 300
+# SQLAlchemy's own notes that come before the database's message and say nothing about the cause.
+_NOISE = ("(raised as a result of", "(background on this error")
+
+
+def error_for_log(exc: BaseException) -> str:
+    """One short line for the log: what failed and why, never the data. For a database error it is
+    the database's own message (a SQLAlchemy error otherwise starts with an autoflush note and goes
+    on to the statement); for anything else its first line. Keys and tokens are masked."""
+    source: BaseException = getattr(exc, "orig", None) or exc
+    lines = [
+        line.strip()
+        for line in str(source).splitlines()
+        if line.strip() and not line.strip().lower().startswith(_NOISE)
+        and not line.strip().startswith(("[SQL", "[parameters"))
+    ]
+    first = lines[0] if lines else ""
+    return short_error(f"{type(source).__name__}: {first}", _LOG_MAX)
 
 
 def friendly_error(exc: BaseException) -> str:
@@ -45,4 +67,8 @@ _READABLE_NAMES = {
     "NoCriteriaConfiguredError",
     "CompanyNotFoundError",
     "DocumentReadError",
+    # Google Drive (Phase 11): written for the person who manages the links.
+    "DriveError",
+    "NotConfiguredError",
+    "NotSharedError",
 }

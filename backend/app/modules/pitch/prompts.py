@@ -7,6 +7,7 @@ not part of this prompt), so any configured vendor may answer it."""
 
 from pydantic import BaseModel
 
+from app.modules.llm.labels import by_label
 from app.modules.llm.untrusted import untrusted_aware, wrap_untrusted
 from app.modules.products.models import Product
 
@@ -22,6 +23,12 @@ class NeedOut(BaseModel):
 
 class NeedsOut(BaseModel):
     needs: list[NeedOut] = []
+
+
+def needs_by_label(out: NeedsOut, items: list[tuple[str, str | None]]) -> dict[str, NeedOut]:
+    """Each need under its item's label (S1, S2), however the model wrote the label, or by the
+    item's text when it wrote the text instead. `items` are (label, what was found)."""
+    return by_label(out.needs, lambda a: a.signal, "S", items)
 
 
 @untrusted_aware

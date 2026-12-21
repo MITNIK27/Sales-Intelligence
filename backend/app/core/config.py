@@ -298,7 +298,7 @@ class Settings(BaseSettings):
     # No original file is kept: the upload sits in a staging row only until the background job has
     # read it, and a failed one is purged after this many hours (reprocess needs it until then).
     documents_staging_retention_hours: int = 24
-    documents_max_upload_mb: int = 5
+    documents_max_upload_mb: int = 20
     # A file past these is refused with a clear message instead of tying the worker up.
     documents_max_pages: int = 300
     documents_max_chunks: int = 3000
@@ -347,6 +347,41 @@ class Settings(BaseSettings):
     # A document tied to offerings may suggest a better description for them, as a proposal a
     # person approves in the offering review. Never applied on its own.
     documents_offering_proposals_enabled: bool = True
+
+    # Phase 11: Google Drive links as a source of documents. A list of links (files, folders,
+    # sheets) that people add; the worker reads them read-only and puts what it finds through the
+    # same pipeline as an upload. Off until switched on.
+    drive_enabled: bool = False
+    # Whose Google access reads the links (ADR 0021):
+    # - "user": the manager or admin who presses "Check now" gives read-only Google access for that
+    #   one check (about an hour). Needs nothing from IT; there is no automatic daily check.
+    # - "service_account": a Google account of the server's own, with a key below; links are shared
+    #   with its address and checked every `drive_check_hours`.
+    drive_access: Literal["user", "service_account"] = "user"
+    # "user" only: the ID Google gave this app (Firebase console > Authentication > Sign-in method >
+    # Google > Web SDK configuration > Web client ID). Every Google access names the app it was
+    # given to; one given to any other app is refused. Not a secret. Empty: Drive is not set up.
+    google_oauth_client_id: str | None = None
+    # "user" only: the same Google client's secret, to turn the one-time code a person's Google
+    # window gives into a lasting read-only permission (asked once, kept until it stops working or
+    # the person is switched off). A secret: in .env only, never in a release zip.
+    google_oauth_client_secret: str | None = None
+    # "user" only: the key the kept permissions are encrypted with (a Fernet key). Kept outside the
+    # database, so a database copy alone holds nothing usable. A secret, like the one above.
+    drive_token_key: str | None = None
+    # Service account only. The key is the JSON itself or the path to the file; it never goes in a
+    # release zip.
+    drive_service_account_json: str | None = None
+    drive_service_account_file: str | None = None
+    # Links found inside a sheet are followed this many levels (a sheet that lists case studies).
+    drive_follow_depth: int = 1
+    # A folder is read this many levels down, and a run reads at most this many files, so one wrong
+    # link (a whole shared drive) cannot tie the worker up. The size of a file is limited by
+    # `documents_max_upload_mb`, like an upload.
+    drive_max_folder_depth: int = 3
+    drive_max_files_per_run: int = 200
+    # How often the worker checks the links for changes (service account only).
+    drive_check_hours: int = 24
 
 
 @lru_cache

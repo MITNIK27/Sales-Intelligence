@@ -5,7 +5,11 @@ The emails are fenced: they were written about prospects and may hold anything, 
 written as instructions (G2). A rule may say how they write, never what is true: no names,
 companies, figures or claims (code checks this again, G3). Sent emails hold prospects' names, so
 this prompt only goes to vendors cleared for personal data (G1). The person accepts, edits or
-removes each rule before any email uses it (G4)."""
+removes each rule before any email uses it (G4).
+
+v2: the first eval run found the right habits but wrote them too vaguely to follow ("removes
+pleasantries like hoping the recipient is well", a "casual" sign-off without saying which). A rule
+about words now quotes the words they cut or use."""
 
 from dataclasses import dataclass
 
@@ -13,7 +17,7 @@ from pydantic import BaseModel
 
 from app.modules.llm.untrusted import untrusted_aware, wrap_untrusted
 
-LEARN_PROMPT_VERSION = "v1"
+LEARN_PROMPT_VERSION = "v2"
 
 MAX_NEW_RULES = 8
 MAX_EXAMPLES = 2
@@ -57,7 +61,9 @@ Write:
 each about how they write: length, openings, closings, sign-off, tone, sentence shape, words they \
 cut or add, what they never do. A rule must be backed by more than one pair, or by a rewrite they \
 asked for. Leave out anything already covered by their current rules (below). If the edits show \
-no clear habit, return no rules.
+no clear habit, return no rules. When a habit is about words (a phrase they always cut, their \
+greeting, their sign-off word, how they word the ask), quote those exact words in the rule, for \
+example: Cuts "I hope this email finds you well". Write any person's name as "their first name".
 - example_numbers: up to {MAX_EXAMPLES} pair numbers whose sent email best shows how they write, \
 or none.
 

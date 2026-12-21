@@ -42,6 +42,9 @@ export const RESPONSIBILITY: Record<string, string> = {
   "role_categories.manage": "Role categories, which decide who to write to",
   "documents.manage": "Documents, the proof behind every pitch",
   "documents.delete": "Removing documents that are out of date",
+  "documents.add_drive_link": "Adding Google Drive links to the library",
+  "documents.manage_drive":
+    "The Google Drive links: checking, pausing and removing them",
   "bulk.jobs": "Bulk jobs: scraping, verifying and qualifying many companies",
   "bulk.dismiss": 'Marking many companies "not a fit" at once',
   "system.view": "The system's health, on the Monitor",

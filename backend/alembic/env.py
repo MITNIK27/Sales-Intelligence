@@ -43,7 +43,9 @@ async def run_migrations_online() -> None:
     # No statement limit (a migration may rewrite a table), a short lock wait (fail fast rather
     # than queue behind the running app), and named "<app>-migrations" in pg_stat_activity.
     settings = get_settings().model_copy(update={"database_url": get_url()})
-    connectable = create_async_engine(get_url(), connect_args=connect_args(settings, "migrations"))
+    connectable = create_async_engine(
+        get_url(), connect_args=connect_args(settings, "migrations"), hide_parameters=True
+    )
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await connectable.dispose()

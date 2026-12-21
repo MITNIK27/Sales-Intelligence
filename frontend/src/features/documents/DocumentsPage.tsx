@@ -1,9 +1,11 @@
-import { ChevronRight, FileText } from "lucide-react";
+import { ChevronRight, ExternalLink, FileText, HardDrive } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { apiPost } from "@/api/client";
 import type { LibraryDocument } from "@/api/types";
+import { useAuth } from "@/auth/AuthProvider";
+import { ACTIONS } from "@/auth/types";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { PageHeader } from "@/components/PageHeader";
@@ -19,6 +21,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DocumentDetailDialog } from "@/features/documents/DocumentDetailDialog";
+import { DrivePanel } from "@/features/drive/DrivePanel";
+import { driveLine } from "@/features/drive/driveLabels";
 import { SearchBox } from "@/features/documents/SearchBox";
 import { UploadZone } from "@/features/documents/UploadZone";
 import {
@@ -41,6 +45,7 @@ import { cn } from "@/lib/utils";
 // files themselves are not) and is what the app will use when it matches a company to our offerings.
 export function DocumentsPage() {
   const { status, documents, error, refresh } = useDocuments();
+  const { can } = useAuth();
   const { options } = useOfferingOptions();
   const [params, setParams] = useSearchParams();
   // A link from the Brief ("From our documents") opens that document straight away.
@@ -93,6 +98,10 @@ export function DocumentsPage() {
             offeringOptions={options}
             onUploaded={() => void refresh()}
           />
+
+          {can(ACTIONS.documentsAddDriveLink) && (
+            <DrivePanel onChanged={() => void refresh()} />
+          )}
 
           {documents?.some((d) => d.is_searchable) && (
             <SearchBox
@@ -194,6 +203,26 @@ function Library({
                   {TYPE_LABEL[doc.media_type]} · {fileSize(doc.size_bytes)}
                   {doc.version_count > 1 && ` · version ${doc.version}`}
                 </div>
+                {doc.source === "drive" && (
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+                      <HardDrive className="size-3" aria-hidden="true" />
+                      {driveLine(doc)}
+                    </span>
+                    {doc.source_url && (
+                      <a
+                        href={doc.source_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 font-semibold text-primary-text hover:underline"
+                      >
+                        Open in Drive
+                        <ExternalLink className="size-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                )}
                 {doc.summary && (
                   <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                     {doc.summary}

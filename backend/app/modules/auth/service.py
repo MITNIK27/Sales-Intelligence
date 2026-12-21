@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.tenancy import DEFAULT_ORGANIZATION_ID
 from app.modules.auth.models import (
     REQUEST_APPROVED,
@@ -34,6 +34,7 @@ from app.modules.auth.models import (
 )
 from app.modules.auth.permissions import Action, allowed
 from app.modules.auth.tokens import Identity
+from app.modules.drive.connection import forget as forget_drive_permission
 
 logger = logging.getLogger(__name__)
 
@@ -214,6 +215,9 @@ async def update_user(
     if role is not None:
         user.role = role
     if status is not None:
+        if status == USER_STATUS_DISABLED and user.status != USER_STATUS_DISABLED:
+            # Switched off: their kept Google Drive permission is cancelled and deleted (ADR 0021).
+            await forget_drive_permission(session, user.id, cancel=True, settings=get_settings())
         user.status = status
     await session.flush()
     return user

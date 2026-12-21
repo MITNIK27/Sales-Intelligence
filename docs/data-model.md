@@ -599,6 +599,39 @@ read is held for 24 hours so it can be run again); what remains is the text the 
   each row records `provider`, `model_used`, `prompt_version`, tokens and estimated cost (G9).
 - `document_ingestion_events`: what happened while a version was read, with timings and errors.
 - `document_audit`: one line per upload, new version, re-read, rename and delete, with the document's name at the time. Not tied to the document by a foreign key, so it survives a delete (the ingestion events above do not). `user_id` is filled once login exists.
+- Phase 11 (migration `e2b7d4a9c351`): `documents.source` (`upload` | `drive`, CHECK; old rows are
+  uploads), and for a Drive document `source_url`, `source_modified_at` (when Drive says it last
+  changed) and `business_unit` (`storage` | `servicenow` | `salesforce` | `bfsi` | `aile`, CHECK).
+
+### Google Drive links (Phase 11, ADR 0021)
+
+- `drive_sources`: one link a person added, or one found inside a sheet (`found_via_id`, self-FK,
+  cascade; `depth` 0 for a person's own). `url`, `kind` (`doc` | `slides` | `sheet` | `file` |
+  `folder` | `unsupported`, CHECK), `drive_id` (null for an unsupported link; unique per
+  organisation), `business_unit` (CHECK), `title`, `enabled`, `access_state` (`pending` | `ok` |
+  `not_shared` | `unsupported` | `error`, CHECK; Google answers the same for a file not shared and a
+  wrong link, so both are `not_shared`), `last_checked_at`, `last_status`, `created_by`.
+- `drive_files`: one file a link led to (unique per link and Drive id). `state` (`synced` | `skipped`
+  | `failed` | `removed` | `excluded`, CHECK) with a `reason` written for people, `modified_time`,
+  `revision_key` (the revision, or the modified time for Google's own files: what is compared to
+  decide whether to read it again), `document_id` (FK, set null on delete), `web_links` (addresses in
+  a sheet that are not Drive links, kept as not read) and `extra`. Nothing here is written by a model.
+- `drive_access_grants` (migration `f4c1a8e2d703`): a person's read-only Google access for one check
+  (`DRIVE_ACCESS=user`), from the click until the worker starts it. `job_id` (FK to `jobs`, unique,
+  cascade), `account_email` (whose access, as Google said), `access_token`, `expires_at` (indexed),
+  `created_by`. The worker deletes its row as the check starts; rows whose check ended or whose time
+  ran out are deleted by housekeeping and by the next check. Never in a job payload, never returned
+  by the API, wiped by the test-data reset. The job's payload keeps only `read_as` (the email).
+  No longer written since `drive_connections` (2026-12-21); checks queued before still use it. To be
+  dropped in a later migration (expand, then contract).
+- `drive_connections` (migration `a7d3e9c2f518`): each person's kept read-only Google permission for
+  Drive, Sheets and Slides (`DRIVE_ACCESS=user`), given once so checks never ask again. `user_id`
+  (FK to `users`, unique, cascade), `account_email` (whose Google account, checked to be the person's
+  own), `permission` (encrypted with `DRIVE_TOKEN_KEY`, which is in `.env`, not the database),
+  `scopes`, `last_used_at`, `created_at`, `updated_at`. Kept across sign-outs; deleted (and cancelled
+  at Google) when the person is switched off, and deleted when Google no longer accepts it. Never in a
+  job payload (that holds `reader_user_id` and `read_as`), never returned by the API, never logged;
+  wiped by the test-data reset.
 
 ### Knowledge in the Brief (Phase 8d)
 `opportunity_offering_matches.knowledge_refs` and `recommendations.knowledge_refs` (JSONB, nullable)

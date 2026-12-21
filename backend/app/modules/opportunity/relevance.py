@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.companies.models import Company
 from app.modules.contacts.models import Contact
+from app.modules.llm.labels import by_label
 from app.modules.llm.structured import StructuredLLM
 from app.modules.llm.untrusted import untrusted_aware, wrap_untrusted
 from app.modules.opportunity.assessment import model_names
@@ -151,6 +152,15 @@ async def _newest_time(
     return max(times) if times else None
 
 
+def answers_by_label(
+    out: RelevanceOut, labelled: list[tuple[str, Contact]]
+) -> dict[str, ContactRoleOut]:
+    """Each answer under its person's label (C1, C2), however the model wrote the label, or by
+    the title when it wrote the title instead."""
+    items = [(label, contact.role_title) for label, contact in labelled]
+    return by_label(out.contacts, lambda a: a.contact, "C", items)
+
+
 def _clean_role(role: str) -> str:
     role = role.strip().lower().replace(" ", "_").replace("-", "_")
     return role if role in ROLES else ROLE_NOT_RELEVANT
@@ -245,7 +255,7 @@ async def judge_contact_relevance(
         out = await llm.generate(
             build_relevance_prompt(company, opportunity, product, labelled), RelevanceOut
         )
-        answers = {a.contact.strip(): a for a in out.contacts}
+        answers = answers_by_label(out, labelled)
         for label, contact in labelled:
             answer = answers.get(label)
             confidence = _clean_confidence(answer.confidence) if answer else "low"

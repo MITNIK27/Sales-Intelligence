@@ -31,13 +31,18 @@ from app.modules.documents.embedding import (
 )
 from app.modules.documents.ingest import process_ingest_document_job
 from app.modules.documents.service import JOB_TYPE_INGEST_DOCUMENT, purge_stale_uploads
+from app.modules.drive.service import (
+    JOB_TYPE_SYNC_DRIVE,
+    process_sync_drive_job,
+    queue_sync_if_due,
+)
 from app.modules.enrichment.service import JOB_TYPE_SCRAPE_COMPANY, process_scrape_company_job
 from app.modules.ingestion.market_discovery import (
     JOB_TYPE_MARKET_DISCOVERY,
     process_market_discovery_job,
 )
 from app.modules.ingestion.service import JOB_TYPE_INGEST_CSV, process_csv_ingestion_job
-from app.modules.jobs.errors import friendly_error
+from app.modules.jobs.errors import error_for_log, friendly_error
 from app.modules.jobs.heartbeat import write_heartbeat
 from app.modules.jobs.lanes import conflict_keys, is_long
 from app.modules.jobs.models import Job
@@ -114,6 +119,7 @@ _HANDLERS = {
     JOB_TYPE_EMBED_DOCUMENT: process_embed_document_job,
     JOB_TYPE_SUMMARISE_DOCUMENT: process_summarise_document_job,
     JOB_TYPE_LEARN_WRITING_STYLE: process_learn_writing_style_job,
+    JOB_TYPE_SYNC_DRIVE: process_sync_drive_job,
 }
 
 
@@ -146,7 +152,7 @@ async def _process_one_job(job: Job) -> None:
             await mark_job_done(session, job_in_session, result)
             logger.info("job done: %s (%s)", job.id, job.job_type)
         except Exception as exc:  # noqa: BLE001 - isolate worker loop from any handler failure
-            logger.warning("job failed: %s (%s) — %s", job.id, job.job_type, exc)
+            logger.warning("job failed: %s (%s) — %s", job.id, job.job_type, error_for_log(exc))
             logger.debug("job %s traceback", job.id, exc_info=True)
             await session.rollback()
             job_in_session = await session.get_one(Job, job.id)
@@ -198,6 +204,13 @@ async def _queue_scheduled_jobs() -> None:
                 logger.info("queued learning from edits for %d person(s)", queued)
     except Exception:  # noqa: BLE001 - a person's weekly learning is never a reason to stop
         logger.warning("could not queue learning from edits", exc_info=True)
+    try:
+        async with SessionLocal() as session:
+            if await queue_sync_if_due(session, DEFAULT_ORGANIZATION_ID):
+                logger.info("the daily Google Drive check is due: queued")
+            await session.commit()
+    except Exception:  # noqa: BLE001 - reading Drive is never a reason to stop the worker
+        logger.warning("could not check whether the Google Drive check is due", exc_info=True)
 
 
 # One worker only (docs/architecture.md): the database enforces it. Any fixed number will do, as

@@ -22,7 +22,14 @@ class Action(StrEnum):
     ROLE_CATEGORIES_MANAGE = "role_categories.manage"
     # Documents: upload, new version, rename, offerings, read or summarise again, hide cards.
     DOCUMENTS_MANAGE = "documents.manage"
+    # Deleting a document (an upload or one read from Drive). Reps upload, link, view and refer;
+    # they never delete (the owner, 2026-12-21).
     DOCUMENTS_DELETE = "documents.delete"
+    # Google Drive links (Phase 11): see the list, add a link, and check a link one added oneself.
+    DOCUMENTS_ADD_DRIVE_LINK = "documents.add_drive_link"
+    # Google Drive links: check every link, stop a check, pause, change the business unit, remove
+    # a link, take a file out or bring it back.
+    DOCUMENTS_MANAGE_DRIVE = "documents.manage_drive"
     # Work on many companies at once that spends credits: scrape all, verify all, bulk confirm,
     # qualify a whole run.
     BULK_JOBS = "bulk.jobs"
@@ -46,7 +53,9 @@ PERMISSIONS: dict[Action, tuple[str, ...]] = {
     Action.OFFERINGS_MANAGE: _EVERYONE,
     Action.ROLE_CATEGORIES_MANAGE: _EVERYONE,
     Action.DOCUMENTS_MANAGE: _EVERYONE,
-    Action.DOCUMENTS_DELETE: _EVERYONE,
+    Action.DOCUMENTS_DELETE: _LEADS,
+    Action.DOCUMENTS_ADD_DRIVE_LINK: _EVERYONE,
+    Action.DOCUMENTS_MANAGE_DRIVE: _LEADS,
     Action.BULK_JOBS: _EVERYONE,
     Action.BULK_DISMISS: _EVERYONE,
     Action.SYSTEM_VIEW: (USER_ROLE_ADMIN,),

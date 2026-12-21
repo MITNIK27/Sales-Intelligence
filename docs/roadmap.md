@@ -464,7 +464,7 @@ Rules, status of each control and the check that enforces it are in [`ai-governa
   role with set timeouts; tests on real Postgres; backups with a restore check; the data-safety
   protocol for every migration ([runbook](database-runbook.md)); the `users` table ready for
   Firebase sign-in.
-- **8b, documents library:** upload decks, PDFs, Word, Markdown and text (5 MB by default), read in
+- **8b, documents library:** upload decks, PDFs, Word, Markdown and text (20 MB by default), read in
   the background into pages and passages, with versions, an activity log, an audit trail that
   outlives deletes, optional Gemini descriptions of pictures, and no original file kept.
 - **8c, search:** Gemini embeddings and pgvector search merged with full-text search; a search box
@@ -534,6 +534,51 @@ were written. See [ADR 0018](decisions/0018-pitch-chain.md).
   see who has it on. A separate consent for later team-model training is stored and unused. New
   eval task `learn_style` awaits its first report; migration `d9a4e6b2c815` awaits rehearsal and the
   owner's go.
+
+## Google Drive Links as a Document Source (Phase 11, steps 1 to 4) — **Built; read with each person's own Google access, asked once**
+
+The Gem's material, as separate Drive links across the five business units, read into the documents
+library until the Expona decision. See [ADR 0021](decisions/0021-google-drive-links.md).
+
+- **Step 1, foundation**: link reader (Docs, Slides, Sheets, files, folders; a Google Site is listed
+  as not read), a read-only Google client, sheets read cell by cell with their links, settings (off
+  by default), migration `e2b7d4a9c351` (awaits rehearsal and the owner's go).
+- **Step 2, the sync job**: `sync_drive`, daily and on "Check now"; new files become documents,
+  changed ones new versions, unchanged ones are not downloaded; a sheet's Drive links are followed
+  one level; a file gone from Drive is kept and marked; limits per file (the upload limit) and per run.
+- **Step 3, screens**: a "Google Drive links" panel on the Documents page for managers and admins
+  (add, business unit, pause, remove, files, take out or let back in, check now); a "From Drive"
+  label with the business unit, the date it changed and "Open in Drive" on every Drive document; pitch
+  proof says "From Drive: <file>, updated <date>".
+- **Step 4**: tests with a fake Drive, the governance check `test_drive_reads_only.py`, this entry,
+  the architecture and data-model notes.
+- **Stop, and saving as it goes** (2026-12-18): a running check can be stopped from the panel (it ends
+  after the file it is on and keeps what it read); a check commits per file instead of holding rows
+  locked for its whole length, which had made Pause, Remove and Take out time out while it ran.
+- **Large decks** (2026-12-18): Google refuses to export a Slides deck over 10 MB, so such a deck is
+  read through the Slides API (third scope `presentations.readonly`): text, tables and speaker notes
+  per slide, no pictures. The upload limit is now 20 MB.
+- **Reading with the manager's own access** (`DRIVE_ACCESS=user`, the default; owner, 2026-12-18):
+  "Check now" asks the manager for read-only Drive and Sheets access for that one check; the server
+  checks with Google that it is theirs; migration `f4c1a8e2d703` adds `drive_access_grants`, where it
+  waits for the worker. No IT needed; no automatic daily check.
+- **Asked once and kept** (owner, 2026-12-21; replaces the per-check access above): the first
+  "Check now" opens Google's window once; the server keeps that person's read-only permission,
+  encrypted (`DRIVE_TOKEN_KEY`, migration `a7d3e9c2f518` adds `drive_connections`), and later checks
+  and sign-ins never ask again. It is refused unless given to this app, by the signed-in person's
+  own account, for reading only; it is cancelled at Google and deleted when the person is switched
+  off, and forgotten when Google stops accepting it. `drive_access_grants` is no longer written and
+  is dropped by a later migration.
+- **Safety review** (2026-12-21): database errors carry no values into logs (a failed read logs the
+  document, version and step); one log line is capped at 2,000 characters. Reps upload, add Drive
+  links and check their own; deleting documents and managing links (check all, stop, pause, remove,
+  take out) is for managers and admins.
+- **Evals** (2026-12-21): every prompt has a report for its current version. The first runs
+  changed four prompts and found that answers labelled differently ("[S1]", or the item's own text)
+  were dropped by the pitch need and contact relevance steps; see the architecture note.
+- **Later**: a service account or a reader account of our own with a group as the share target, set
+  up by IT, for a daily check (`DRIVE_ACCESS=service_account`, no rebuild). What must never be shown
+  is for the business to say. The ServiceNow Google Site is not read.
 
 ## Planned Next
 

@@ -7,6 +7,8 @@ import type {
   DocumentDetailData,
   DocumentVersionInfo,
 } from "@/api/types";
+import { useAuth } from "@/auth/AuthProvider";
+import { ACTIONS } from "@/auth/types";
 import { FilterButton, type FilterOption } from "@/components/FilterButton";
 import { SkeletonLines } from "@/components/Skeleton";
 import { Tabs } from "@/components/Tabs";
@@ -85,6 +87,7 @@ function DocumentDetailContent({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const { can } = useAuth();
   const { detail, pages, error, reload, showMore } =
     useDocumentDetail(documentId);
   // Opens on the summary when there is one, else on what was read; a click then decides.
@@ -238,36 +241,38 @@ function DocumentDetailContent({
                   Read it again
                 </Button>
               )}
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={working}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Delete "${detail.name}" and everything read from it? This cannot be undone.`,
-                    )
-                  ) {
-                    setActionError(null);
-                    setWorking(true);
-                    apiDelete(`/documents/${documentId}`)
-                      .then(() => {
-                        onChanged();
-                        onClose();
-                      })
-                      .catch((err: unknown) => {
-                        setWorking(false);
-                        setActionError(
-                          err instanceof Error
-                            ? err.message
-                            : "That did not work.",
-                        );
-                      });
-                  }
-                }}
-              >
-                Delete
-              </Button>
+              {can(ACTIONS.documentsDelete) && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={working}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Delete "${detail.name}" and everything read from it? This cannot be undone.`,
+                      )
+                    ) {
+                      setActionError(null);
+                      setWorking(true);
+                      apiDelete(`/documents/${documentId}`)
+                        .then(() => {
+                          onChanged();
+                          onClose();
+                        })
+                        .catch((err: unknown) => {
+                          setWorking(false);
+                          setActionError(
+                            err instanceof Error
+                              ? err.message
+                              : "That did not work.",
+                          );
+                        });
+                    }
+                  }}
+                >
+                  Delete
+                </Button>
+              )}
               {working && (
                 <Loader2
                   className="size-4 animate-spin motion-reduce:animate-none"

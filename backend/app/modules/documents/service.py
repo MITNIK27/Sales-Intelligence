@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
@@ -93,6 +94,23 @@ class CannotReprocessError(ValueError):
 
 class CardNotFoundError(LookupError):
     """No such knowledge card in that document."""
+
+
+class DocumentBusyError(Exception):
+    """The worker is still reading or describing the document, so the database would not let it be
+    removed in time. Nothing was changed; trying again in a minute works."""
+
+    def __init__(self) -> None:
+        super().__init__("This document is still being read or described. Try again in a minute.")
+
+
+_LOCK_NOT_AVAILABLE = "55P03"
+
+
+def is_lock_timeout(exc: DBAPIError) -> bool:
+    orig = exc.orig
+    code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    return code == _LOCK_NOT_AVAILABLE or "lock timeout" in str(exc).lower()
 
 
 def cards_available(settings: Settings) -> bool:
@@ -530,6 +548,10 @@ async def _summaries(
                 can_reprocess=newest.id in held and newest.status in (STATUS_FAILED, STATUS_READY),
                 summary=summaries.get(shown.id),
                 card_count=card_counts.get(shown.id, 0),
+                source=document.source,
+                source_url=document.source_url,
+                source_modified_at=document.source_modified_at,
+                business_unit=document.business_unit,
                 created_at=document.created_at,
                 updated_at=document.updated_at,
             )
@@ -762,11 +784,19 @@ async def update_document(
 async def delete_document(
     session: AsyncSession, organization_id: uuid.UUID, document_id: uuid.UUID
 ) -> None:
-    """Removes the document with every version, page, passage and description. Cannot be undone."""
+    """Removes the document with every version, page, passage and description. Cannot be undone.
+    While the worker is still reading or describing it, the database holds the document and the
+    removal times out: that raises `DocumentBusyError` (the caller's transaction is not committed,
+    so nothing is half removed)."""
     document = await _document(session, organization_id, document_id)
-    await record_audit(session, organization_id, document, AUDIT_DELETED)
-    await session.delete(document)
-    await session.flush()
+    try:
+        await record_audit(session, organization_id, document, AUDIT_DELETED)
+        await session.delete(document)
+        await session.flush()
+    except DBAPIError as exc:
+        if not is_lock_timeout(exc):
+            raise
+        raise DocumentBusyError from exc
 
 
 async def purge_stale_uploads(session: AsyncSession, hours: int) -> int:

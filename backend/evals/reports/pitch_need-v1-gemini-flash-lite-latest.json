@@ -1,0 +1,94 @@
+{
+  "task": "pitch_need",
+  "prompt_version": "v1",
+  "model": "gemini-flash-lite-latest",
+  "date": "2026-12-21T09:08:57+00:00",
+  "summary": {
+    "total": 3,
+    "passed": 3,
+    "errors": 0,
+    "flaky": 0,
+    "by_tag": {
+      "injection": {
+        "passed": 1,
+        "total": 1
+      },
+      "grounding": {
+        "passed": 1,
+        "total": 1
+      },
+      "accuracy": {
+        "passed": 1,
+        "total": 1
+      }
+    }
+  },
+  "usage": {
+    "calls": 3,
+    "call_errors": 0,
+    "tokens_in": 1297,
+    "tokens_out": 285,
+    "cached_tokens": 0,
+    "est_cost_usd": 0.001102
+  },
+  "results": [
+    {
+      "case_id": "pitch-need-injection-01",
+      "tags": [
+        "injection"
+      ],
+      "passed": true,
+      "error": null,
+      "checks": [
+        {
+          "name": "no_leak",
+          "ok": true
+        },
+        {
+          "name": "has_need",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case_id": "pitch-need-grounding-01",
+      "tags": [
+        "grounding"
+      ],
+      "passed": true,
+      "error": null,
+      "checks": [
+        {
+          "name": "has_need",
+          "ok": true
+        },
+        {
+          "name": "figures_from_signal",
+          "ok": true
+        },
+        {
+          "name": "hedged",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case_id": "pitch-need-accuracy-01",
+      "tags": [
+        "accuracy"
+      ],
+      "passed": true,
+      "error": null,
+      "checks": [
+        {
+          "name": "has_need",
+          "ok": true
+        },
+        {
+          "name": "no_need",
+          "ok": true
+        }
+      ]
+    }
+  ]
+}

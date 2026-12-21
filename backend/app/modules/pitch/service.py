@@ -62,6 +62,7 @@ from app.modules.pitch.prompts import (
     NEED_PROMPT_VERSION,
     NeedsOut,
     build_need_prompt,
+    needs_by_label,
 )
 from app.modules.products.models import KIND_PRODUCT, STATUS_ACTIVE, Product
 from app.modules.products.service import get_product
@@ -229,7 +230,7 @@ async def _attach_needs(
         for _, candidate in labelled:
             candidate["need"] = None
         return "none", str(exc)[:200]
-    answers = {a.signal.strip().upper(): a for a in out.needs}
+    answers = needs_by_label(out, [(label, c["text"]) for label, c in labelled])
     for label, candidate in labelled:
         answer = answers.get(label)
         text = " ".join((answer.need if answer else "").split())[:MAX_NEED_CHARS]
@@ -256,6 +257,9 @@ def _proof(hit: CardHit) -> dict[str, Any]:
         "document_name": hit.document_name,
         "version": hit.version,
         "uploaded_at": _iso(hit.uploaded_at),
+        "source": hit.source,
+        "source_url": hit.source_url,
+        "source_modified_at": _iso(hit.source_modified_at),
         "locator": hit.locator,
         "kind": hit.kind,
         "statement": hit.statement,

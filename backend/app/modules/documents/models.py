@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UpdatedAtMixin, new_uuid
+from app.modules.drive.links import BUSINESS_UNITS
 
 # What a file is, found from its content (never from its name alone).
 MEDIA_PDF = "pdf"
@@ -57,6 +58,11 @@ EVENT_STATUSES = (EVENT_OK, EVENT_WARNING, EVENT_ERROR)
 
 EMBEDDING_DIMENSIONS = 768
 
+# Where a document came from: uploaded by a person, or read from a Google Drive link (Phase 11).
+SOURCE_UPLOAD = "upload"
+SOURCE_DRIVE = "drive"
+DOCUMENT_SOURCES = (SOURCE_UPLOAD, SOURCE_DRIVE)
+
 # Phase 8e: what a model wrote about a document. A summary covers the whole document or one
 # section of it; a knowledge card is one short fact, always tied to the passage it came from.
 SUMMARY_DOCUMENT = "document"
@@ -89,12 +95,27 @@ class Document(Base, TimestampMixin, UpdatedAtMixin):
     on the versions; no original file is kept."""
 
     __tablename__ = "documents"
+    __table_args__ = (
+        CheckConstraint(_in("source", DOCUMENT_SOURCES), name="source"),
+        CheckConstraint(
+            f"business_unit IS NULL OR {_in('business_unit', BUSINESS_UNITS)}",
+            name="business_unit",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
     name: Mapped[str] = mapped_column(String(255))
     # Null until sign-in exists (Phase 8 prepares the column).
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
+    # Phase 11: a document read from Google Drive keeps its link, when Drive says it last changed,
+    # and the business unit of the link it came from. Uploads leave the last three empty.
+    source: Mapped[str] = mapped_column(
+        String(10), default=SOURCE_UPLOAD, server_default=SOURCE_UPLOAD
+    )
+    source_url: Mapped[str | None] = mapped_column(String(1000))
+    source_modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    business_unit: Mapped[str | None] = mapped_column(String(12))
 
     versions: Mapped[list["DocumentVersion"]] = relationship(
         back_populates="document",

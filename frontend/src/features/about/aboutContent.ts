@@ -253,9 +253,11 @@ export const PAGES: PageGuide[] = [
     to: "/documents",
     title: "Documents",
     group: "Configure",
-    what: "Decks, PDFs, Word and text files about what we sell and what we have done.",
+    what: "Decks, PDFs, Word and text files about what we sell and what we have done, uploaded or read from Google Drive.",
     how: [
       "Upload a file. SI reads it into a summary and short knowledge cards, each checked against the page it came from.",
+      'Documents marked "From Drive" are read from Google Drive and kept up to date: a changed file becomes a new version.',
+      "Add a Drive link and check it with your own read-only Google access. Managers check all links, pause, remove and delete.",
       'Case studies and results become proof in pitches, cited as "From our documents".',
       "Hide a card that is wrong.",
     ],
@@ -320,12 +322,12 @@ export const ROLES: { id: UserRole; role: string; part: string }[] = [
   {
     id: "rep",
     role: "Rep",
-    part: "Finds and wins new business: searches, Quick Check, companies, pitches, emails and follow-ups. Keeps the shared material current with everyone else: offerings, role categories, documents and bulk jobs.",
+    part: "Finds and wins new business: searches, Quick Check, companies, pitches, emails and follow-ups. Keeps the shared material current with everyone else: offerings, role categories, documents (upload and add Drive links; never delete) and bulk jobs.",
   },
   {
     id: "manager",
     role: "Manager",
-    part: "Does the everyday work and looks after the team: who has access, what AI and search cost, and the team's default writing style.",
+    part: "Does the everyday work and looks after the team: who has access, what AI and search cost, the team's default writing style, and the documents library (deleting documents, checking and pausing Drive links).",
   },
   {
     id: "admin",

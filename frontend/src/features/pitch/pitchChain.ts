@@ -61,6 +61,12 @@ export function signalSource(signal: PitchSignal): string {
 }
 
 export function proofSource(proof: PitchProof): string {
+  if (proof.source === "drive") {
+    const parts = [`From Drive: ${proof.document_name}`, proof.locator];
+    const changed = shortDate(proof.source_modified_at ?? null);
+    if (changed) parts.push(`updated ${changed}`);
+    return parts.filter(Boolean).join(", ");
+  }
   const parts = [proof.document_name, proof.locator];
   const uploaded = shortDate(proof.uploaded_at);
   if (uploaded) parts.push(`uploaded ${uploaded}`);
@@ -148,7 +154,7 @@ export function pitchRows(chain: PitchChain): PitchRow[] {
       label: "Proof",
       text: p ? proofText(p) : null,
       source: p ? proofSource(p) : null,
-      url: null,
+      url: p?.source === "drive" ? (p.source_url ?? null) : null,
       quote: p?.quote && p.quote !== p.statement ? p.quote : null,
       tag: p ? proofTag(p) : null,
       options: proofOptions(proof.alternatives),

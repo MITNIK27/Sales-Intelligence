@@ -56,9 +56,15 @@ WIPE_TABLES = (
     "companies",
     "ingestion_runs",
     "ingestion_run_companies",
+    # A person's Google access for one Drive check: short-lived, tied to its job, never kept.
+    "drive_access_grants",
+    # People's kept Google Drive permissions: they belong to the people, and test data is reset.
+    "drive_connections",
     "jobs",
     "company_snapshots",
     "quick_check_history",
+    # A pitch chain points at a company, a contact and (from a draft) an email: wiped with them.
+    "pitch_chains",
 )
 KEEP_TABLES = (
     "products",
@@ -85,6 +91,14 @@ KEEP_TABLES = (
     "document_audit",
     "document_summaries",
     "knowledge_cards",
+    # Each person's own settings and what was learned from their edits, and the Google Drive links
+    # (configuration, like the documents they feed): not company data.
+    "writing_profiles",
+    "writing_learning_settings",
+    "style_learning_runs",
+    "learned_style_rules",
+    "drive_sources",
+    "drive_files",
 )
 
 

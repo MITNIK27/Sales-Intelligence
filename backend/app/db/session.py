@@ -66,6 +66,10 @@ def build_engine(role: DbRole = "api") -> AsyncEngine:
         pool_recycle=settings.db_pool_recycle_seconds,
         pool_pre_ping=True,
         connect_args=connect_args(settings, role),
+        # A database error names the statement and the cause but never the values: those are
+        # passages from our documents, people's emails and Google access, and errors end up in the
+        # log files. What failed is logged on purpose by the code that knows (which document).
+        hide_parameters=True,
     )
 
 

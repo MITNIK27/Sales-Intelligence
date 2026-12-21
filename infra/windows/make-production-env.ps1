@@ -14,10 +14,16 @@ $out = Join-Path $dir "production.env"
 if ((Test-Path $out) -and -not $Force) { Write-Host "Kept existing $out"; exit 0 }
 
 # Replaced with server values, or dropped (SECRET_KEY is not read by the application).
-$replaced = @("DATABASE_URL", "MIGRATION_DATABASE_URL", "DB_SSL_MODE", "ENV", "LOG_LEVEL", "CORS_ALLOWED_ORIGINS", "API_DOCS_ENABLED", "SECRET_KEY")
+# DRIVE_TOKEN_KEY gets a fresh key of the server's own: it encrypts people's kept Google Drive
+# permissions, and the server's must never be the same as a developer machine's.
+$replaced = @("DATABASE_URL", "MIGRATION_DATABASE_URL", "DB_SSL_MODE", "ENV", "LOG_LEVEL", "CORS_ALLOWED_ORIGINS", "API_DOCS_ENABLED", "SECRET_KEY", "DRIVE_TOKEN_KEY")
 $kept = Get-Content (Join-Path $repo "backend\.env") | Where-Object {
     $_ -match "^\s*[A-Z_]+\s*=" -and ($replaced -notcontains ($_ -split "=", 2)[0].Trim())
 }
+# A Fernet key: 32 random bytes, URL-safe base64.
+$keyBytes = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($keyBytes)
+$driveTokenKey = [Convert]::ToBase64String($keyBytes).Replace("+", "-").Replace("/", "_")
 # The database passwords are the server team's to choose: the file carries placeholders, which they
 # replace before running setup-database.ps1 (it refuses to run while a placeholder is left).
 $lines = @(
@@ -32,6 +38,7 @@ $lines = @(
     "DB_SSL_MODE=disable",
     "CORS_ALLOWED_ORIGINS=$FrontendOrigin",
     "API_DOCS_ENABLED=false",
+    "DRIVE_TOKEN_KEY=$driveTokenKey",
     ""
 ) + $kept
 New-Item -ItemType Directory -Force $dir | Out-Null

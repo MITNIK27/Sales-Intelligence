@@ -48,6 +48,8 @@ export const ACTIONS = {
   roleCategoriesManage: "role_categories.manage",
   documentsManage: "documents.manage",
   documentsDelete: "documents.delete",
+  documentsAddDriveLink: "documents.add_drive_link",
+  documentsManageDrive: "documents.manage_drive",
   bulkJobs: "bulk.jobs",
   bulkDismiss: "bulk.dismiss",
   systemView: "system.view",

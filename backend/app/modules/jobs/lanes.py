@@ -21,6 +21,7 @@ LONG_JOB_TYPES = frozenset(
         "ingest_document",
         "embed_document",
         "summarise_document",
+        "sync_drive",
     }
 )
 

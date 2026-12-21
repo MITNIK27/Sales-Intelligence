@@ -7,6 +7,7 @@ file stays held (for a short time) so it can be run again. Parsing happens on a 
 the loop stays responsive."""
 
 import asyncio
+import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -53,10 +54,12 @@ from app.modules.documents.vision import (
     ImageDescriber,
     describe_images,
 )
-from app.modules.jobs.errors import friendly_error
+from app.modules.jobs.errors import error_for_log, friendly_error
 from app.modules.jobs.models import Job
 
 ProgressCallback = Callable[..., Awaitable[None]]
+
+logger = logging.getLogger(__name__)
 
 
 def make_describer(settings: Settings) -> ImageDescriber:
@@ -76,6 +79,17 @@ def _label(kind: str, text: str) -> str:
     if kind == "table":
         return f"[TABLE: {text}]"
     return text  # a scanned page: the transcription is the page
+
+
+_HEADING_MAX = 500  # the width of the heading_path columns
+
+
+def _clip_heading(heading: str | None) -> str | None:
+    """A heading that is a whole paragraph (a deck whose slide title holds a sentence) must not
+    overflow the column and fail the whole file."""
+    if heading is None or len(heading) <= _HEADING_MAX:
+        return heading
+    return heading[: _HEADING_MAX - 1].rstrip() + "…"
 
 
 def _millis(started: float) -> int:
@@ -104,11 +118,26 @@ async def process_ingest_document_job(
         await _fail(session, version_id, "The uploaded file is no longer held. Upload it again.")
         raise DocumentReadError("The uploaded file is no longer held. Upload it again.")
 
+    file_name, document_id = version.original_filename, version.document_id
+    stage = {"name": "start"}
+
+    async def progress(*args: Any, **kwargs: Any) -> None:
+        stage["name"] = str(kwargs.get("stage") or stage["name"])
+        await progress_callback(*args, **kwargs)
+
     try:
-        return await _run(
-            session, version, upload, progress_callback, payload.get("describe_pictures")
-        )
+        return await _run(session, version, upload, progress, payload.get("describe_pictures"))
     except Exception as exc:
+        # Which file, which version and which step, so the cause can be found from the log alone;
+        # never the file's text (database errors carry no values, see db/session.py).
+        logger.warning(
+            'document "%s" (id %s) version %s: %s failed — %s',
+            file_name,
+            document_id,
+            version_id,
+            stage["name"],
+            error_for_log(exc),
+        )
         await session.rollback()
         if (
             await session.scalar(select(DocumentVersion.id).where(DocumentVersion.id == version_id))
@@ -234,7 +263,7 @@ async def _run(
             version_id=version_id,
             position=unit.position,
             locator=unit.locator,
-            heading_path=unit.heading_path,
+            heading_path=_clip_heading(unit.heading_path),
             text=unit.text,
         )
         for unit in units
@@ -246,7 +275,7 @@ async def _run(
             version_id=version_id,
             ordinal=c.ordinal,
             locator=c.locator,
-            heading_path=c.heading_path,
+            heading_path=_clip_heading(c.heading_path),
             text=c.text,
             char_count=len(c.text),
         )

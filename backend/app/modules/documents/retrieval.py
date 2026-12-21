@@ -300,6 +300,11 @@ class CardHit:
     about_offering: bool
     # When this version of the document was uploaded (cards carry no date of their own).
     uploaded_at: datetime | None = None
+    # Phase 11: "drive" for a document read from Google Drive, with its link and when Drive says
+    # it last changed (a better date for proof than when we read it).
+    source: str = "upload"
+    source_url: str | None = None
+    source_modified_at: datetime | None = None
 
 
 async def search_cards(
@@ -370,6 +375,9 @@ async def search_cards(
             DocumentVersion.version,
             DocumentChunk.locator,
             DocumentVersion.created_at,
+            Document.source,
+            Document.source_url,
+            Document.source_modified_at,
         )
         .join(Document, Document.id == KnowledgeCard.document_id)
         .join(DocumentVersion, DocumentVersion.id == KnowledgeCard.version_id)
@@ -382,7 +390,16 @@ async def search_cards(
     rows = (await session.execute(card_stmt)).all()
     named = set(product_ids or [])
     out: list[CardHit] = []
-    for card, document_name, version, locator, uploaded_at in rows:
+    for (
+        card,
+        document_name,
+        version,
+        locator,
+        uploaded_at,
+        source,
+        source_url,
+        source_modified_at,
+    ) in rows:
         about = card.document_id in tied or (
             card.product_id is not None and card.product_id in named
         )
@@ -402,6 +419,9 @@ async def search_cards(
                 score=fused[card.id] * (_OFFERING_BOOST if about else 1.0),
                 about_offering=about,
                 uploaded_at=uploaded_at,
+                source=source,
+                source_url=source_url,
+                source_modified_at=source_modified_at,
             )
         )
     out.sort(key=lambda h: (-h.score, str(h.card_id)))

@@ -32,6 +32,9 @@ Thumbs.db
 # Assessment screenshots (local reference only)
 docs/assessment/screenshots/
 
+# Logo images for Google's OAuth consent screen (local reference only)
+docs/brand/
+
 # Local run logs (benchmark / A-B snapshots)
 backend/logs/
 
