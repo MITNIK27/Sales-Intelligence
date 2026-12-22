@@ -2,9 +2,10 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.text_search import words_match
 from app.modules.ai_recommendation.models import Recommendation
 from app.modules.companies.models import Company
 from app.modules.companies.service import get_company_detail
@@ -699,15 +700,30 @@ async def list_all_drafts(
     status: str | None = None,
     limit: int = 25,
     offset: int = 0,
+    search: str | None = None,
 ) -> DraftListOut:
     """Every draft in the organization, newest first, for the review page. Read-only. `status`
-    None means all statuses; `counts` always reports all three so the page can label its tabs."""
-    conditions = [Draft.organization_id == organization_id]
+    None means all statuses; `counts` always reports all three so the page can label its tabs.
+    `search` keeps the drafts where every word appears in the company, the person's name or
+    title, the subject or the body; `total` counts only those, `counts` stays the whole list."""
+    conditions: list[ColumnElement[bool]] = [Draft.organization_id == organization_id]
     if status is not None:
         conditions.append(Draft.status == status)
+    conditions.extend(
+        words_match(
+            search,
+            [Company.name, Contact.full_name, Contact.role_title, Draft.subject, Draft.body],
+        )
+    )
 
     total = (
-        await session.execute(select(func.count()).select_from(Draft).where(*conditions))
+        await session.execute(
+            select(func.count())
+            .select_from(Draft)
+            .join(Company, Company.id == Draft.company_id)
+            .join(Contact, Contact.id == Draft.contact_id)
+            .where(*conditions)
+        )
     ).scalar_one()
     rows = await session.execute(
         select(Draft, Company.name, Contact.full_name, Contact.role_title)

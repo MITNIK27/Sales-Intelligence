@@ -15,6 +15,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { ACTIONS } from "@/auth/types";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
+import { NoMatches, SearchBox, useListSearch } from "@/components/ListSearch";
 import { SkeletonLines } from "@/components/Skeleton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -28,7 +29,7 @@ import {
 } from "@/components/ui/table";
 import { DocumentDetailDialog } from "@/features/documents/DocumentDetailDialog";
 import { DrivePanel } from "@/features/drive/DrivePanel";
-import { driveLine } from "@/features/drive/driveLabels";
+import { BUSINESS_UNIT_LABEL, driveLine } from "@/features/drive/driveLabels";
 import { UploadZone } from "@/features/documents/UploadZone";
 import {
   STATUS_CLASS,
@@ -46,6 +47,7 @@ import {
 import { useDocuments } from "@/features/documents/useDocuments";
 import { useOfferingOptions } from "@/features/brief/useOfferingOptions";
 import { timeAgo } from "@/lib/format";
+import { matchesSearch } from "@/lib/search";
 import { cn } from "@/lib/utils";
 
 // The library of decks, PDFs and notes about what we sell. What is read from them is kept (the
@@ -66,6 +68,19 @@ export function DocumentsSection() {
     setParams(next, { replace: true });
   }
   const [rowError, setRowError] = useState<string | null>(null);
+  // Finds documents in this library: name, file name, folder, area, linked offerings or summary.
+  // While searching, folders with a match are shown open. (The header search covers offerings too.)
+  const search = useListSearch();
+  const found = (documents ?? []).filter((doc) =>
+    matchesSearch(search.query, [
+      doc.name,
+      doc.original_filename,
+      doc.folder,
+      doc.business_unit ? BUSINESS_UNIT_LABEL[doc.business_unit] : null,
+      doc.summary,
+      ...doc.offerings.map((offering) => offering.name),
+    ]),
+  );
 
   async function readAgain(id: string) {
     setRowError(null);
@@ -116,6 +131,26 @@ export function DocumentsSection() {
             </p>
           )}
 
+          {documents && documents.length > 0 && (
+            <div className="-mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold">
+                Library{" "}
+                <span className="font-normal text-muted-foreground">
+                  {search.query
+                    ? `${found.length} of ${documents.length}`
+                    : documents.length}
+                </span>
+              </h2>
+              <SearchBox
+                search={search}
+                label="Search the library"
+                placeholder="Name, folder, area, offering or summary"
+                compact
+                shortcut={false}
+              />
+            </div>
+          )}
+
           <Card>
             {!documents && (
               <div className="p-6">
@@ -129,9 +164,17 @@ export function DocumentsSection() {
                 description="Drop a pitch deck, a capability PDF or a case study above. Nothing is kept except what it says."
               />
             )}
-            {documents && documents.length > 0 && (
+            {documents && documents.length > 0 && found.length === 0 && (
+              <NoMatches
+                query={search.query}
+                what="documents"
+                onClear={search.close}
+              />
+            )}
+            {found.length > 0 && (
               <Library
-                groups={libraryGroups(documents)}
+                groups={libraryGroups(found)}
+                allOpen={!!search.query}
                 meaningSearch={status.meaning_search_enabled}
                 onOpen={setOpenId}
                 onReadAgain={(id) => void readAgain(id)}
@@ -155,11 +198,14 @@ export function DocumentsSection() {
 // to be read") that opens to its documents. Folders start closed, so forty files are one line.
 function Library({
   groups,
+  allOpen,
   meaningSearch,
   onOpen,
   onReadAgain,
 }: {
   groups: LibraryGroup[];
+  // Every folder shown open (while searching, so each match is in view).
+  allOpen: boolean;
   meaningSearch: boolean;
   onOpen: (id: string) => void;
   onReadAgain: (id: string) => void;
@@ -206,7 +252,7 @@ function Library({
               </Fragment>
             );
           const folder = group.folder;
-          const open = openFolders.has(folder);
+          const open = allOpen || openFolders.has(folder);
           return (
             <Fragment key={folder}>
               <TableRow className="bg-muted/40 hover:bg-muted">

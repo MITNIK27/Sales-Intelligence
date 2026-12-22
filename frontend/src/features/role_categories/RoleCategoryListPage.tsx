@@ -6,6 +6,7 @@ import { apiDelete, apiGet } from "@/api/client";
 import type { RoleCategoryList } from "@/api/types";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
+import { NoMatches, SearchBox, useListSearch } from "@/components/ListSearch";
 import { PageHeader } from "@/components/PageHeader";
 import { SkeletonLines } from "@/components/Skeleton";
 import { TablePagination } from "@/components/TablePagination";
@@ -21,6 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { RoleCategoryHistory } from "@/features/role_categories/RoleCategoryHistory";
+import { matchesSearch } from "@/lib/search";
 
 export function RoleCategoryListPage() {
   const [data, setData] = useState<RoleCategoryList | null>(null);
@@ -30,6 +32,8 @@ export function RoleCategoryListPage() {
   const [pageSize, setPageSize] = useState(25);
   // Bumped after a change, so the history below follows it.
   const [historyKey, setHistoryKey] = useState(0);
+  // Filters the list already loaded, as the person types; a new search starts at the first page.
+  const search = useListSearch();
 
   function loadCategories() {
     setError(null);
@@ -62,9 +66,16 @@ export function RoleCategoryListPage() {
   }
 
   const addAction = (
-    <Button asChild>
-      <Link to="/role-categories/new">Add category</Link>
-    </Button>
+    <div className="flex flex-wrap items-center gap-2">
+      <SearchBox
+        search={search}
+        label="Search role categories"
+        placeholder="Name, description or framing"
+      />
+      <Button asChild>
+        <Link to="/role-categories/new">Add category</Link>
+      </Button>
+    </div>
   );
 
   if (error) {
@@ -89,9 +100,16 @@ export function RoleCategoryListPage() {
     );
   }
 
-  const pageCount = Math.max(1, Math.ceil(data.items.length / pageSize));
+  const found = data.items.filter((category) =>
+    matchesSearch(search.query, [
+      category.name,
+      category.description,
+      category.framing_style,
+    ]),
+  );
+  const pageCount = Math.max(1, Math.ceil(found.length / pageSize));
   const currentPage = Math.min(page, pageCount);
-  const rows = data.items.slice(
+  const rows = found.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize,
   );
@@ -105,7 +123,13 @@ export function RoleCategoryListPage() {
       />
 
       <Card className="p-0">
-        {data.items.length === 0 ? (
+        {data.items.length > 0 && found.length === 0 ? (
+          <NoMatches
+            query={search.query}
+            what="role categories"
+            onClear={search.close}
+          />
+        ) : data.items.length === 0 ? (
           <EmptyState
             icon={Target}
             title="No role categories yet"
@@ -171,7 +195,7 @@ export function RoleCategoryListPage() {
               </TableBody>
             </Table>
             <TablePagination
-              total={data.items.length}
+              total={found.length}
               page={currentPage}
               pageSize={pageSize}
               onPageChange={setPage}

@@ -12,6 +12,7 @@ import type {
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { InfoTip } from "@/components/InfoTip";
+import { NoMatches, SearchBox, useListSearch } from "@/components/ListSearch";
 import { SkeletonLines } from "@/components/Skeleton";
 import { TablePagination } from "@/components/TablePagination";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +35,7 @@ import {
   progressLabel,
 } from "@/features/products/proposals";
 import { useOfferingSync } from "@/features/products/useOfferingSync";
+import { matchesSearch } from "@/lib/search";
 import { usePersistentState } from "@/lib/usePersistentState";
 import {
   KIND_LABEL,
@@ -61,6 +63,9 @@ export function WebsiteOfferingsSection() {
   );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  // Filters the offerings already loaded by name, description or web address. The counts on the
+  // Services / Products tabs follow it, so a match on the other tab is easy to see.
+  const search = useListSearch();
 
   function loadProducts() {
     setError(null);
@@ -169,8 +174,15 @@ export function WebsiteOfferingsSection() {
     );
   }
 
-  const counts = countByKind(data.items);
-  const inTab = data.items.filter((product) => kindOf(product) === kind);
+  const found = data.items.filter((product) =>
+    matchesSearch(search.query, [
+      product.name,
+      product.description,
+      product.source_url,
+    ]),
+  );
+  const counts = countByKind(found);
+  const inTab = found.filter((product) => kindOf(product) === kind);
   const pageCount = Math.max(1, Math.ceil(inTab.length / pageSize));
   const currentPage = Math.min(page, pageCount);
   const rows = inTab.slice(
@@ -217,11 +229,18 @@ export function WebsiteOfferingsSection() {
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-1 pb-1.5">
+        <div className="flex items-center gap-2 pb-1.5">
+          <SearchBox
+            search={search}
+            label="Search offerings"
+            placeholder="Name, description or web address"
+            compact
+            shortcut={false}
+          />
           <Button
             type="button"
             variant="outline"
-            size="sm"
+            className="h-9"
             aria-expanded={showCoverage}
             onClick={() => setShowCoverage(!showCoverage)}
           >
@@ -247,7 +266,13 @@ export function WebsiteOfferingsSection() {
       )}
 
       <Card className="p-0">
-        {inTab.length === 0 ? (
+        {inTab.length === 0 && search.query ? (
+          <NoMatches
+            query={search.query}
+            what={KIND_LABEL_PLURAL[kind].toLowerCase()}
+            onClear={search.close}
+          />
+        ) : inTab.length === 0 ? (
           <EmptyState
             icon={Package}
             title={`No ${KIND_LABEL_PLURAL[kind].toLowerCase()} yet`}

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -19,6 +19,7 @@ import {
 import { pageSlice } from "@/features/products/coverage";
 import { TablePagination } from "@/components/TablePagination";
 import { KIND_LABEL, documentLink } from "@/lib/offerings";
+import { usePersistentState } from "@/lib/usePersistentState";
 import { cn } from "@/lib/utils";
 
 const CHANGE_STYLE: Record<OfferingProposalChange, string> = {
@@ -28,7 +29,8 @@ const CHANGE_STYLE: Record<OfferingProposalChange, string> = {
 };
 
 // What the website sync found, waiting for a person. Nothing here is live until it is approved.
-// Finds from blog posts are kept in their own collapsed list so they never crowd the main one.
+// Each list opens and closes from its header (remembered on this computer), so a long list does
+// not push the offerings down the page. Finds from blog posts and removals start closed.
 export function ProposalReview({
   proposals,
   onDecided,
@@ -45,6 +47,8 @@ export function ProposalReview({
           note="Nothing goes live until you approve it."
           proposals={main}
           onDecided={onDecided}
+          storageKey="ui.proposals.main"
+          startOpen
         />
       )}
       {removals.length > 0 && (
@@ -53,7 +57,7 @@ export function ProposalReview({
           note="These offerings were not found on the website. Archiving hides them from the pickers; Keep leaves them as they are."
           proposals={removals}
           onDecided={onDecided}
-          collapsible
+          storageKey="ui.proposals.removals"
         />
       )}
       {suggestions.length > 0 && (
@@ -62,7 +66,7 @@ export function ProposalReview({
           note="Found in blog posts, so read these carefully. Nothing goes live until you add it."
           proposals={suggestions}
           onDecided={onDecided}
-          collapsible
+          storageKey="ui.proposals.suggestions"
         />
       )}
     </>
@@ -74,18 +78,21 @@ function ProposalCard({
   note,
   proposals,
   onDecided,
-  collapsible = false,
+  storageKey,
+  startOpen = false,
 }: {
   title: string;
   note: string;
   proposals: OfferingProposal[];
   onDecided: () => void;
-  collapsible?: boolean;
+  // Where this computer remembers whether the list is open.
+  storageKey: string;
+  startOpen?: boolean;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(!collapsible);
+  const [open, setOpen] = usePersistentState<boolean>(storageKey, startOpen);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const { rows, page: currentPage } = pageSlice(proposals, page, pageSize);
@@ -124,22 +131,12 @@ function ProposalCard({
 
   return (
     <Card className="mb-6 p-0" aria-label={title}>
-      <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
-        {collapsible && (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-label={open ? "Hide this list" : "Show this list"}
-            onClick={() => setOpen((v) => !v)}
-            className="focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            {open ? (
-              <ChevronDown className="size-4" />
-            ) : (
-              <ChevronRight className="size-4" />
-            )}
-          </button>
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-3",
+          open && "border-b border-border",
         )}
+      >
         {open && (
           <Checkbox
             checked={allSelected}
@@ -152,26 +149,44 @@ function ProposalCard({
             label="Select all"
           />
         )}
-        <h2 className="text-base font-semibold">{title}</h2>
-        <p className="text-sm text-muted-foreground">{note}</p>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-semibold">
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+              className="flex items-center gap-2 text-left hover:text-primary-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              {title}
+              <ChevronDown
+                className={cn(
+                  "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+                  open && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </button>
+          </h2>
+          <p className="text-sm text-muted-foreground">{note}</p>
+        </div>
         {open && (
-          <div className="ml-auto flex gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               type="button"
-              size="sm"
+              className="h-9 min-w-28"
               disabled={busy || chosen.length === 0}
               onClick={() => decide(chosen, "approve")}
             >
-              Approve selected ({chosen.length})
+              Approve ({chosen.length})
             </Button>
             <Button
               type="button"
-              size="sm"
               variant="outline"
+              className="h-9 min-w-28"
               disabled={busy || chosen.length === 0}
               onClick={() => decide(chosen, "reject")}
             >
-              Reject selected
+              Reject ({chosen.length})
             </Button>
           </div>
         )}

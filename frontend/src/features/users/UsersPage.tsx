@@ -10,6 +10,7 @@ import {
   type AppUser,
   type UserRole,
 } from "@/auth/types";
+import { NoMatches, SearchBox, useListSearch } from "@/components/ListSearch";
 import { PageHeader } from "@/components/PageHeader";
 import { SimpleSelect } from "@/components/SimpleSelect";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ import {
   type UserState,
 } from "@/features/users/userLabels";
 import { timeAgo } from "@/lib/format";
+import { matchesSearch } from "@/lib/search";
 import { cn } from "@/lib/utils";
 
 const STATE_STYLE: Record<UserState, string> = {
@@ -59,6 +61,16 @@ export function UsersPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const grantAdmin = can(ACTIONS.usersGrantAdmin);
   const roles = roleOptions(grantAdmin);
+  // Finds people in the list already loaded: name, email, role or status.
+  const search = useListSearch();
+  const shown = (users ?? []).filter((user) =>
+    matchesSearch(search.query, [
+      user.display_name,
+      user.email,
+      ROLE_LABEL[user.role],
+      STATE_LABEL[userState(user)],
+    ]),
+  );
 
   const load = useCallback(async () => {
     try {
@@ -161,11 +173,27 @@ export function UsersPage() {
       />
 
       <section className="mt-8" aria-label="People">
-        <h2 className="mb-2 text-lg font-bold">People</h2>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">People</h2>
+          {users && users.length > 0 && (
+            <SearchBox
+              search={search}
+              label="Search people"
+              placeholder="Name, email, role or status"
+              compact
+            />
+          )}
+        </div>
         {!users ? (
           <Loader2
             className="size-5 animate-spin text-muted-foreground motion-reduce:animate-none"
             aria-label="Loading"
+          />
+        ) : users.length > 0 && shown.length === 0 ? (
+          <NoMatches
+            query={search.query}
+            what="people"
+            onClear={search.close}
           />
         ) : (
           <Table>
@@ -179,7 +207,7 @@ export function UsersPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users.map((user) => (
+              {shown.map((user) => (
                 <PersonRow
                   key={user.id}
                   user={user}

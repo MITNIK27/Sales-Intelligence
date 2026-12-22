@@ -78,11 +78,17 @@ The owner decided the following (2026-12-22):
     token is spent: the words fill the box as they are recognised (after anything already typed),
     and nothing is searched until the person submits (Search in the listening bar, or the box's own
     button); then they go through the same request as typed words, so the daily limit and the one
-    Gemini call are unchanged. A pause, Stop or the two-minute limit only ends listening. Chrome turns the speech into text
-    at Google and Edge at Microsoft; where the browser can do it on the computer itself, that is
-    asked for. Browsers without speech-to-text (Firefox) and plain-http pages show no microphone.
-    Gemini audio transcription and a local Whisper model were not chosen: the first spends tokens on
-    every question, the second loads the server's CPU.
+    Gemini call are unchanged. A pause, Stop or the two-minute limit only ends listening. Chrome
+    turns the speech into text at Google and Edge at Microsoft; where the browser can do it on the
+    computer itself, that is asked for. Browsers without speech-to-text (Firefox) and plain-http
+    pages show no microphone. Gemini audio transcription and a local Whisper model were not chosen:
+    the first spends tokens on every question, the second loads the server's CPU.
+    **Phase 15 (2026-12-22)** puts the same microphone on Quick Check (the company name; spoken
+    words replace the box, and the old name comes back if nothing was heard) and Market Discovery
+    (the description; spoken words are added after what was typed). The pieces are shared in
+    `frontend/src/lib/speech/` and `components/VoiceControls.tsx`. Only the spoken part is tidied;
+    typed text is never changed. Nothing is looked up or parsed until the person presses Look up or
+    Parse, through the same request as typed words, so no extra model call is made.
 
 ## Consequences
 

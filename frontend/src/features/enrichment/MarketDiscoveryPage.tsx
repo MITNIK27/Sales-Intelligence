@@ -36,6 +36,11 @@ import { ProductMultiSelect } from "@/components/ProductMultiSelect";
 import { RoleCategoryMultiSelect } from "@/components/RoleCategoryMultiSelect";
 import { newRoleDescription } from "@/features/role_categories/history";
 import { FormSection } from "@/components/FormSection";
+import {
+  ListeningBar,
+  MicButton,
+  SpeechError,
+} from "@/components/VoiceControls";
 import { MarketFitRequirements } from "@/features/enrichment/MarketFitRequirements";
 import {
   describePlaces,
@@ -53,10 +58,15 @@ import {
 import { RunOutcome } from "@/features/enrichment/RunOutcome";
 import { RunProgress } from "@/features/enrichment/RunProgress";
 import { RunWorklist } from "@/features/enrichment/RunWorklist";
+import { useVoiceField } from "@/lib/speech/useVoiceField";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { jobStatusLabel } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 const POLL_INTERVAL_MS = 1500;
+// How long a spoken description may make the box. Typing has no limit; this only stops speech
+// left running from filling the box with pages of words.
+const MAX_DESCRIPTION_CHARS = 2000;
 
 type BulkQualifyResult = {
   qualified: number;
@@ -71,6 +81,15 @@ export function MarketDiscoveryPage() {
   // themselves are re-fetched from the server by id, so a finished run's results are still here
   // when you come back, and a run still in progress keeps updating.
   const [rawInput, setRawInput] = usePersistentState("md.rawInput", "");
+  // Describe the companies by speaking. The words are added to the box and parsed only when the
+  // person presses Parse, through the same request as typed words. No model is called for the
+  // speech: it is the browser's own speech-to-text.
+  const voice = useVoiceField({
+    value: rawInput,
+    setValue: setRawInput,
+    maxChars: MAX_DESCRIPTION_CHARS,
+    onSubmit: (text) => void parseText(text),
+  });
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -280,6 +299,8 @@ export function MarketDiscoveryPage() {
 
   function handleParse(e: FormEvent) {
     e.preventDefault();
+    // Pressed while still listening: stop, and parse the words as they end up.
+    if (voice.submitWhileListening()) return;
     void parseText(rawInput);
   }
 
@@ -514,24 +535,49 @@ export function MarketDiscoveryPage() {
         description="Write it the way you would say it: industry, place, size, anything else that matters."
       >
         <form onSubmit={handleParse} className="flex flex-col gap-3">
-          <Textarea
-            aria-label="Describe the companies you want to find"
-            value={rawInput}
-            onChange={(e) => setRawInput(e.target.value)}
-            placeholder="e.g. SaaS companies in Bangalore, 50-200 employees"
-            rows={3}
-            disabled={busy}
-          />
+          <div className="relative">
+            <Textarea
+              aria-label="Describe the companies you want to find"
+              value={rawInput}
+              onChange={(e) => setRawInput(e.target.value)}
+              placeholder={
+                voice.supported
+                  ? "Type or speak, e.g. SaaS companies in Bangalore, 50-200 employees"
+                  : "e.g. SaaS companies in Bangalore, 50-200 employees"
+              }
+              rows={3}
+              disabled={busy}
+              className={cn(voice.supported && "pr-11")}
+            />
+            {voice.supported && (
+              <MicButton
+                listening={voice.listening}
+                disabled={busy}
+                label="Describe the companies by speaking"
+                onClick={voice.toggle}
+                className="top-1.5"
+              />
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <Button type="submit" disabled={!rawInput.trim() || busy}>
               {parsing ? "Parsing…" : "Parse"}
             </Button>
-            {(rawInput || runId || job) && !busy && (
+            {(rawInput || runId || job) && !busy && !voice.listening && (
               <Button type="button" variant="outline" onClick={resetSearch}>
                 Reset
               </Button>
             )}
           </div>
+          {voice.listening && (
+            <ListeningBar
+              prompt="Describe the companies"
+              submitLabel="Parse"
+              onSubmit={() => voice.finish(true)}
+              onStop={() => voice.finish(false)}
+            />
+          )}
+          <SpeechError message={voice.error} />
           {runInProgress && (
             <p className="text-xs text-muted-foreground">
               A search is still running. You can start a new one when it

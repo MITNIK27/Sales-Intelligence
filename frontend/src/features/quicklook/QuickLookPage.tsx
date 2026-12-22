@@ -11,6 +11,11 @@ import {
 } from "lucide-react";
 
 import { PageHeader } from "@/components/PageHeader";
+import {
+  ListeningBar,
+  MicButton,
+  SpeechError,
+} from "@/components/VoiceControls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -25,6 +30,7 @@ import {
 } from "@/features/quicklook/api";
 import { QuickCheckHistory } from "@/features/quicklook/QuickCheckHistory";
 import { formatDateTime } from "@/lib/format";
+import { useVoiceField } from "@/lib/speech/useVoiceField";
 import { AdvancedOptions } from "@/features/quicklook/AdvancedOptions";
 import { LOOKUP_STEPS, lookupStep } from "@/features/quicklook/callStyle";
 import { CandidatePicker } from "@/features/quicklook/CandidatePicker";
@@ -111,6 +117,16 @@ export function QuickLookPage() {
   // Bumped after each answer, so the history list below picks up the new check.
   const [historyVersion, setHistoryVersion] = useState(0);
   const [openingEarlier, setOpeningEarlier] = useState(false);
+  // Say the company name instead of typing it. The spoken name replaces the box and is looked up
+  // only when the person presses Look up, through the same request as a typed name. No model is
+  // called for the speech: it is the browser's own speech-to-text.
+  const voice = useVoiceField({
+    value: company,
+    setValue: setCompany,
+    maxChars: 200,
+    replace: true,
+    onSubmit: lookUp,
+  });
 
   // An area handed over from the search on Our Offerings (router state), for example "Salesforce
   // for insurers". It fills Advanced, which opens so the person sees it; the company is still
@@ -185,7 +201,13 @@ export function QuickLookPage() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const text = company.trim();
+    // Pressed while still listening: stop, and look up the name as it ends up.
+    if (voice.submitWhileListening()) return;
+    lookUp(company);
+  }
+
+  function lookUp(name: string) {
+    const text = name.trim();
     if (!text || looking) return;
     avoid.current = [];
     asked.current = text;
@@ -315,11 +337,26 @@ export function QuickLookPage() {
                   id="lookup-company"
                   value={company}
                   onChange={(e) => setCompany(e.target.value)}
-                  placeholder="Company name, for example Infor"
+                  placeholder={
+                    voice.supported
+                      ? "Type or say a company name, for example Infor"
+                      : "Company name, for example Infor"
+                  }
                   maxLength={200}
                   autoFocus
-                  className="h-12 pl-10 text-base"
+                  className={cn(
+                    "h-12 pl-10 text-base",
+                    voice.supported && "pr-11",
+                  )}
                 />
+                {voice.supported && (
+                  <MicButton
+                    listening={voice.listening}
+                    disabled={looking}
+                    label="Say the company name"
+                    onClick={voice.toggle}
+                  />
+                )}
               </div>
               <Button
                 type="submit"
@@ -329,6 +366,15 @@ export function QuickLookPage() {
                 {looking ? "Looking…" : "Look up"}
               </Button>
             </div>
+            {voice.listening && (
+              <ListeningBar
+                prompt="Say the company name"
+                submitLabel="Look up"
+                onSubmit={() => voice.finish(true)}
+                onStop={() => voice.finish(false)}
+              />
+            )}
+            <SpeechError message={voice.error} />
           </form>
           {error && (
             <p role="alert" className="mt-3 text-sm text-destructive">

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Building2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Building2, Search } from "lucide-react";
 import { WebsiteLink } from "@/components/WebsiteLink";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -12,6 +12,7 @@ import type {
 } from "@/api/types";
 import { Checkbox } from "@/components/Checkbox";
 import { EmptyState } from "@/components/EmptyState";
+import { SearchBox, useListSearch } from "@/components/ListSearch";
 import { ErrorState } from "@/components/ErrorState";
 import { PageHeader } from "@/components/PageHeader";
 import { SkeletonLines } from "@/components/Skeleton";
@@ -74,6 +75,10 @@ export function CompaniesListPage() {
   // Most recently discovered first.
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const refreshRef = useRef<number | null>(null);
+  // The Search button opens a bar under the header; the server matches every word in the name,
+  // website or industry. A new search starts again at the first page.
+  const search = useListSearch(() => setPage(1));
+  const query = search.settled;
 
   function loadCompanies() {
     setError(null);
@@ -84,6 +89,7 @@ export function CompaniesListPage() {
       sort_dir: sortDir,
     });
     if (view === "dismissed") params.set("dismissed", "only");
+    if (query) params.set("q", query);
     return apiGet<CompanyList>(`/companies?${params}`)
       .then(setData)
       .catch((err) =>
@@ -99,7 +105,7 @@ export function CompaniesListPage() {
     return () => {
       if (refreshRef.current) window.clearInterval(refreshRef.current);
     };
-  }, [page, pageSize, sortBy, sortDir, view]);
+  }, [page, pageSize, sortBy, sortDir, view, query]);
 
   function changeView(next: ListView) {
     setView(next);
@@ -129,7 +135,9 @@ export function CompaniesListPage() {
       showToast({ description: `${name} restored.`, variant: "success" });
       await loadCompanies();
     } catch (err) {
-      showToast({ description: errorMessage(err, "failed to restore the company") });
+      showToast({
+        description: errorMessage(err, "failed to restore the company"),
+      });
     }
   }
 
@@ -193,7 +201,7 @@ export function CompaniesListPage() {
     }
   }
 
-  const scrapeAction = (
+  const scrapeButton = (
     <Button
       type="button"
       onClick={handleScrapeAll}
@@ -203,10 +211,22 @@ export function CompaniesListPage() {
     </Button>
   );
 
+  // Search sits next to "Scrape all un-enriched"; on the "Not a fit" list it stands alone.
+  const headerActions = (
+    <div className="flex flex-wrap items-center gap-2">
+      <SearchBox
+        search={search}
+        label="Search companies"
+        placeholder="Name, website or industry"
+      />
+      {view === "active" && scrapeButton}
+    </div>
+  );
+
   if (error) {
     return (
       <div>
-        <PageHeader title="Companies" action={scrapeAction} />
+        <PageHeader title="Companies" action={headerActions} />
         <Card>
           <ErrorState message={error} onRetry={loadCompanies} />
         </Card>
@@ -217,7 +237,7 @@ export function CompaniesListPage() {
   if (!data) {
     return (
       <div>
-        <PageHeader title="Companies" action={scrapeAction} />
+        <PageHeader title="Companies" action={headerActions} />
         <Card className="p-6">
           <SkeletonLines lines={6} />
         </Card>
@@ -228,8 +248,8 @@ export function CompaniesListPage() {
   return (
     <div>
       <PageHeader
-        title={`${view === "active" ? "Companies" : "Not a fit"} (${data.total})`}
-        action={view === "active" ? scrapeAction : undefined}
+        title={`${view === "active" ? "Companies" : "Not a fit"} (${data.total}${query ? " matching" : ""})`}
+        action={headerActions}
       />
       <Tabs
         label="Company lists"
@@ -242,7 +262,18 @@ export function CompaniesListPage() {
       )}
 
       <Card className="p-0">
-        {data.total === 0 && view === "dismissed" ? (
+        {data.total === 0 && query ? (
+          <EmptyState
+            icon={Search}
+            title="No companies match"
+            description={`Nothing on this list has "${query}" in its name, website or industry.`}
+            action={
+              <Button type="button" variant="outline" onClick={search.close}>
+                Clear the search
+              </Button>
+            }
+          />
+        ) : data.total === 0 && view === "dismissed" ? (
           <EmptyState
             icon={Building2}
             title="Nothing marked not a fit"
@@ -297,7 +328,9 @@ export function CompaniesListPage() {
                       <Checkbox
                         checked={
                           data.items.length > 0 &&
-                          data.items.every((company) => selected.has(company.id))
+                          data.items.every((company) =>
+                            selected.has(company.id),
+                          )
                         }
                         indeterminate={selected.size > 0}
                         onChange={toggleAllOnPage}
@@ -383,7 +416,9 @@ export function CompaniesListPage() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => handleRestore(company.id, company.name)}
+                            onClick={() =>
+                              handleRestore(company.id, company.name)
+                            }
                           >
                             Undo
                           </Button>

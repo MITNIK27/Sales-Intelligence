@@ -18,6 +18,7 @@ import type {
 } from "@/api/types";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
+import { NoMatches, SearchBox, useListSearch } from "@/components/ListSearch";
 import { SkeletonLines } from "@/components/Skeleton";
 import { TablePagination } from "@/components/TablePagination";
 import { Button } from "@/components/ui/button";
@@ -72,17 +73,25 @@ export function DraftsPage() {
   const [pageSize, setPageSize] = useState(10);
   const [list, setList] = useState<DashboardDraftList | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The server finds every word in the company, the person, the subject or the body. A new
+  // search starts again at the first page.
+  const search = useListSearch(() => setPage(1));
+  const query = search.settled;
 
   const load = useCallback(() => {
     setError(null);
-    apiGet<DashboardDraftList>(
-      `/drafts?status=${tab}&limit=${pageSize}&offset=${(page - 1) * pageSize}`,
-    )
+    const params = new URLSearchParams({
+      status: tab,
+      limit: String(pageSize),
+      offset: String((page - 1) * pageSize),
+    });
+    if (query) params.set("q", query);
+    apiGet<DashboardDraftList>(`/drafts?${params}`)
       .then(setList)
       .catch((err) =>
         setError(err instanceof Error ? err.message : "failed to load drafts"),
       );
-  }, [tab, page, pageSize]);
+  }, [tab, page, pageSize, query]);
 
   useEffect(() => {
     load();
@@ -103,49 +112,64 @@ export function DraftsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div
-        role="tablist"
-        aria-label="Draft status"
-        className="flex flex-wrap gap-2"
-      >
-        {TABS.map((t) => {
-          const count =
-            t.key === "all"
-              ? list
-                ? list.counts.draft + list.counts.sent + list.counts.discarded
-                : null
-              : (list?.counts[t.key] ?? null);
-          const active = t.key === tab;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => chooseTab(t.key)}
-              title={t.hint}
-              className={cn(
-                "flex items-center gap-2 border px-4 py-2 text-sm transition-colors duration-200",
-                active
-                  ? "border-primary bg-primary/10 font-semibold"
-                  : "border-border bg-card hover:border-primary",
-              )}
-            >
-              {t.label}
-              {count !== null && (
-                <span className="tabular-nums text-muted-foreground">
-                  {count}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="Draft status"
+            className="flex flex-wrap gap-2"
+          >
+            {TABS.map((t) => {
+              const count =
+                t.key === "all"
+                  ? list
+                    ? list.counts.draft +
+                      list.counts.sent +
+                      list.counts.discarded
+                    : null
+                  : (list?.counts[t.key] ?? null);
+              const active = t.key === tab;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => chooseTab(t.key)}
+                  title={t.hint}
+                  className={cn(
+                    "flex items-center gap-2 border px-4 py-2 text-sm transition-colors duration-200",
+                    active
+                      ? "border-primary bg-primary/10 font-semibold"
+                      : "border-border bg-card hover:border-primary",
+                  )}
+                >
+                  {t.label}
+                  {count !== null && (
+                    <span className="tabular-nums text-muted-foreground">
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <SearchBox
+            search={search}
+            label="Search drafts"
+            placeholder="Company, person, subject or email text"
+          />
+        </div>
       </div>
 
       {error && !list ? (
         <ErrorState message={error} onRetry={load} />
       ) : list === null ? (
         <SkeletonLines lines={6} />
+      ) : list.items.length === 0 && query ? (
+        <Card>
+          <NoMatches query={query} what="drafts" onClear={search.close} />
+        </Card>
       ) : list.items.length === 0 ? (
         <Card>
           <EmptyState

@@ -1,4 +1,5 @@
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -83,6 +84,10 @@ async def list_all_drafts_endpoint(
     limit: int = Query(25, ge=1, le=100),
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_db),
+    q: Annotated[
+        str | None,
+        Query(max_length=200, description="words to find in the company, person, subject or body"),
+    ] = None,
 ) -> DraftListOut:
     """Every draft across all companies, for the review page (read-only)."""
     return await list_all_drafts(
@@ -91,6 +96,7 @@ async def list_all_drafts_endpoint(
         None if status == "all" else status,
         limit,
         offset,
+        q,
     )
 
 

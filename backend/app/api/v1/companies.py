@@ -1,5 +1,5 @@
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -70,10 +70,14 @@ async def list_companies_endpoint(
     dismissed: Literal["hide", "include", "only"] = Query(
         "hide", description="companies marked not a fit: leave out, include, or show only those"
     ),
+    q: Annotated[
+        str | None,
+        Query(max_length=200, description="words to find in the name, website or industry"),
+    ] = None,
     session: AsyncSession = Depends(get_db),
 ) -> CompanyList:
     rows, total = await list_companies(
-        session, DEFAULT_ORGANIZATION_ID, limit, offset, sort_by, sort_dir, dismissed
+        session, DEFAULT_ORGANIZATION_ID, limit, offset, sort_by, sort_dir, dismissed, q
     )
     items = [
         CompanyListItem(

@@ -535,6 +535,35 @@ were written. See [ADR 0018](decisions/0018-pitch-chain.md).
   eval task `learn_style` awaits its first report; migration `d9a4e6b2c815` awaits rehearsal and the
   owner's go.
 
+## Search on the list pages (Phase 16) — **Built; awaiting a browser check**
+
+- Asked for by the owner, 2026-12-22. A small magnifier button next to each list's main actions
+  (or the "/" key) opens a search box in its place; the X or Escape closes it and clears the
+  search. Every word typed must appear in one of the row's fields, in any case. No model.
+- Companies (name, website, industry) and Outreach drafts (company, person, title, subject, body)
+  are paged by the server, so they send `q`; `backend/app/db/text_search.py` matches the words and
+  treats `%` and `_` literally. Role Categories and User Management (People) filter the list
+  already loaded.
+- Our Offerings has one search in its header over documents, services and products together. While
+  it has words in it, the results replace the tabs, in three groups with counts, names first, the
+  words marked, and a piece of the summary or description around the match. A document opens over
+  the results; an offering opens its page.
+  The Documents and Website offerings tabs keep their own smaller search (only the header one
+  answers "/").
+- The website review lists open and close from their header (remembered per computer); their
+  buttons read "Approve (N)" and "Reject (N)" and sit level on the right.
+- Not added: Follow-ups (only what is due today), Monitor, Dashboard. No migration.
+
+## Speak into Quick Check and Market Discovery (Phase 15) — **Built; awaiting a browser check**
+
+- Asked for by the owner, 2026-12-22. The microphone from Phase 14 now also sits in Quick Check's
+  company box and Market Discovery's description box. Same rules: a pause never submits; only Look
+  up / Parse (in the listening bar or the form) does, through the same request as typed words.
+- Quick Check: the spoken name replaces the box (it keeps the last name between visits); nothing
+  heard puts the old name back. Market Discovery: spoken words are added after what was typed.
+- The speech pieces moved to `frontend/src/lib/speech/` and `components/VoiceControls.tsx`, shared
+  by all three boxes. No backend change, no model, no tokens. See ADR 0023, point 10.
+
 ## Speak a question to the search (Phase 14) — **Built; awaiting a browser check**
 
 - A microphone in "Ask what we can offer" and in the follow-up box. The words appear as they are

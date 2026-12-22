@@ -4,7 +4,7 @@ import {
   findRecogniser,
   SpeechSession,
   type SpeechCallbacks,
-} from "@/features/offerings/search/speech";
+} from "@/lib/speech/speech";
 
 // Speaking into a search box: `start` listens, the words arrive through `onText` as they are
 // recognised, and `onFinished` hears the words when listening ends and whether to search them.

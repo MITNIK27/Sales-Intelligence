@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.db.text_search import words_match
 from app.modules.companies.models import Company
 from app.modules.contacts.models import Contact
 from app.modules.qualification.models import QualificationResult
@@ -225,6 +226,12 @@ SORT_FIELDS = ("name", "created_at", "last_enriched_at", "enrichment_status", "q
 _NULLABLE_SORT_FIELDS = ("last_enriched_at", "qualification")
 
 
+def company_search_conditions(text: str | None) -> list[ColumnElement[bool]]:
+    """What the search box on the Companies page asks for: every word must appear in the name,
+    the website or the industry (any case). Empty text adds nothing."""
+    return words_match(text, [Company.name, Company.domain, Company.industry])
+
+
 async def list_companies(
     session: AsyncSession,
     organization_id: uuid.UUID,
@@ -233,15 +240,18 @@ async def list_companies(
     sort_by: str = "name",
     sort_dir: str = "asc",
     dismissed: str = "hide",
+    search: str | None = None,
 ) -> tuple[list[tuple[Company, int, str | None]], int]:
     """Returns ([(company, contact_count, latest_qualification_verdict), ...], total_count).
     `dismissed` is "hide" (the default: companies a person marked not a fit are left out),
-    "include" (both) or "only" (just those, so one can be restored)."""
+    "include" (both) or "only" (just those, so one can be restored). `search` keeps only the
+    companies whose name, website or industry holds every word; the total counts only those."""
     conditions: list[ColumnElement[bool]] = [Company.organization_id == organization_id]
     if dismissed == "only":
         conditions.append(Company.dismissed_at.is_not(None))
     elif dismissed != "include":
         conditions.append(Company.dismissed_at.is_(None))
+    conditions.extend(company_search_conditions(search))
     count_stmt = select(func.count()).select_from(Company).where(*conditions)
     total = (await session.execute(count_stmt)).scalar_one()
 
