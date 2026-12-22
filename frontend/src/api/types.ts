@@ -303,10 +303,11 @@ export type MarketDiscoveryRun = {
       // Provider branches that errored without failing the company, e.g. { signals: 2 }.
       branch_errors?: Record<string, number>;
     };
-    // Paid-provider spend for the run; null/absent when the scraper alone was used.
+    // Paid-provider spend for the run; null/absent when the scraper alone was used. Roles that may
+    // not see cost get only budget_exhausted (Phase 18).
     context_dev?: {
-      credits_used: number;
-      credit_ceiling: number;
+      credits_used?: number;
+      credit_ceiling?: number;
       budget_exhausted: boolean;
       skipped_sufficient?: number;
     } | null;
@@ -1145,7 +1146,8 @@ export type DashboardKpis = {
   likely_decision_makers: number;
   drafts_to_review: number;
   drafts_sent: number;
-  credits_used: number;
+  // null for a role that may not see cost.
+  credits_used: number | null;
 };
 
 export type DashboardFunnelStage = {
@@ -1189,14 +1191,16 @@ export type DashboardActivityEvent = {
   company_id: string | null;
 };
 
+// null means "not for your role" (Phase 18): the credit numbers need usage.view (admins and
+// managers); the problem fields need activity.view (admins). budget_exhausted is for everyone.
 export type DashboardHealth = {
-  credits_used: number;
+  credits_used: number | null;
   credit_ceiling: number | null;
   budget_exhausted: boolean;
-  companies_needing_no_paid_lookup: number;
-  enrichment_failed: number;
-  provider_errors: Record<string, number>;
-  notes: string[];
+  companies_needing_no_paid_lookup: number | null;
+  enrichment_failed: number | null;
+  provider_errors: Record<string, number> | null;
+  notes: string[] | null;
 };
 
 export type DashboardRunHeader = {
@@ -1220,7 +1224,8 @@ export type DashboardOverview = {
   requirements: DashboardRequirement[];
   top_companies: DashboardTopCompany[];
   attention: DashboardAttentionItem[];
-  activity: DashboardActivityEvent[];
+  // null for a role without activity.view (admins only).
+  activity: DashboardActivityEvent[] | null;
   health: DashboardHealth;
   setup: {
     products: number;

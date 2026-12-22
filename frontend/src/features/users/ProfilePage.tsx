@@ -5,6 +5,7 @@ import {
   Compass,
   FileText,
   FolderSync,
+  History,
   Layers,
   Link2,
   Package,
@@ -46,6 +47,7 @@ const RESPONSIBILITY_ICON: Record<string, LucideIcon> = {
   "bulk.jobs": Layers,
   "bulk.dismiss": XCircle,
   "system.view": Activity,
+  "activity.view": History,
   "writing_defaults.manage": PenLine,
 };
 
@@ -131,6 +133,8 @@ export function ProfilePage() {
   if (!me || !user) return null;
   const name = me.name ?? user.display_name ?? user.email;
   const role = ROLES.find((r) => r.id === user.role);
+  // Only what a person looks after; everyday actions everyone has have no entry.
+  const looksAfter = me.actions.filter((action) => action in RESPONSIBILITY);
 
   const facts: [string, string][] = [
     ["Email", user.email],
@@ -245,13 +249,13 @@ export function ProfilePage() {
                 })}
               </ul>
 
-              {me.actions.length > 0 && (
+              {looksAfter.length > 0 && (
                 <>
                   <h3 className="mt-8 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     You also look after
                   </h3>
                   <ul className="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-                    {me.actions.map((action) => {
+                    {looksAfter.map((action) => {
                       const Icon = RESPONSIBILITY_ICON[action] ?? ShieldCheck;
                       return (
                         <li key={action} className="flex items-start gap-3">

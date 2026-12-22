@@ -77,3 +77,20 @@ credits).
 - Revisit: email to admins once a mailbox is approved; restricting the Firebase web key to the
   deployed domain; per-person visibility (if reps should see only their own work); separation
   between organisations before any other company uses the app.
+
+## Note, 2026-12-23: who sees activity and cost (Phase 18)
+
+Decided by the owner. Two rows narrowed in the table, nothing else:
+
+| Area | Admin | Manager | Rep |
+|---|---|---|---|
+| Monitor (tab, alert banner, badge) | yes | no | no |
+| Dashboard team activity and health (recent activity, provider errors, enrichment failures): new `activity.view` | yes | no | no |
+| Cost (estimated spend, context.dev credits on the dashboard and on a Market Discovery run): `usage.view` | yes | yes | no |
+| "Credit limit reached" on a run, without numbers | yes | yes | yes |
+| User Management | everything | sees everyone, admins included, but cannot change an admin | no |
+
+The server, not only the screen, holds hidden data back: the dashboard overview and searches
+list, `GET /market-discovery/{id}` and `GET /jobs/{id}` send `null` (or leave out the credit
+numbers) for a role that may not see them (`auth/visibility.py`, `dashboard/service.py`). Reps'
+other rights are unchanged.

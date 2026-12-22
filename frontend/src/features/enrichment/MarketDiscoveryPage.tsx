@@ -886,16 +886,25 @@ export function MarketDiscoveryPage() {
                       ` (${run.summary.rejected} rejected)`}
                   </p>
                 )}
-                {run?.summary?.context_dev && (
-                  <p className="mt-2 text-muted-foreground">
-                    context.dev: {run.summary.context_dev.credits_used} of{" "}
-                    {run.summary.context_dev.credit_ceiling} credits used
-                    {run.summary.context_dev.skipped_sufficient != null &&
-                      ` · ${run.summary.context_dev.skipped_sufficient} companies needed no paid lookup`}
-                    {run.summary.context_dev.budget_exhausted &&
-                      " · credit ceiling reached, later companies used scraper data only"}
-                  </p>
-                )}
+                {/* The numbers come only to roles that may see cost; everyone sees the limit. */}
+                {run?.summary?.context_dev &&
+                  (run.summary.context_dev.credits_used != null ? (
+                    <p className="mt-2 text-muted-foreground">
+                      context.dev: {run.summary.context_dev.credits_used} of{" "}
+                      {run.summary.context_dev.credit_ceiling} credits used
+                      {run.summary.context_dev.skipped_sufficient != null &&
+                        ` · ${run.summary.context_dev.skipped_sufficient} companies needed no paid lookup`}
+                      {run.summary.context_dev.budget_exhausted &&
+                        " · credit ceiling reached, later companies used scraper data only"}
+                    </p>
+                  ) : (
+                    run.summary.context_dev.budget_exhausted && (
+                      <p className="mt-2 text-muted-foreground">
+                        Credit limit reached — later companies used scraper
+                        data only.
+                      </p>
+                    )
+                  ))}
                 {run?.summary?.enrichment && (
                   <p className="mt-2 text-muted-foreground">
                     Company data source:{" "}

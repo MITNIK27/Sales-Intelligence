@@ -1,4 +1,5 @@
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import type { ReactNode } from "react";
 
 import type { DashboardHealth } from "@/api/types";
 import { SkeletonLines } from "@/components/Skeleton";
@@ -13,92 +14,97 @@ const BRANCH_LABELS: Record<string, string> = {
   page_contacts: "website contacts",
 };
 
-// What the work cost and whether anything went wrong. The bar is the context.dev credits of the
-// search in view; the estimated spend over all providers sits underneath.
-export function CostHealth({ health }: { health: DashboardHealth | null }) {
+function Problem({ children }: { children: ReactNode }) {
+  return (
+    <li className="flex items-start gap-2">
+      <AlertTriangle className="mt-0.5 size-4 text-warning" aria-hidden="true" />
+      {children}
+    </li>
+  );
+}
+
+const LIMIT_REACHED =
+  "Credit limit reached — later companies used scraper data only.";
+
+// What the work cost: the context.dev credits of the search in view, whether the limit was hit,
+// and the estimated spend over all providers. For admins and managers (usage.view); the server
+// sends the numbers only to them (Phase 18).
+export function CostPanel({ health }: { health: DashboardHealth | null }) {
   if (health === null) return <SkeletonLines lines={3} />;
+  const used = health.credits_used;
   const ceiling = health.credit_ceiling;
-  const errors = Object.entries(health.provider_errors);
-  const allGood =
-    !health.budget_exhausted &&
-    health.enrichment_failed === 0 &&
-    errors.length === 0;
   return (
     <div className="flex flex-col gap-4 text-sm">
-      <div title="context.dev credits used by this search.">
-        <div className="flex items-baseline justify-between">
-          <span>context.dev credits</span>
-          <span className="tabular-nums">
-            <span className="font-semibold">
-              {formatNumber(health.credits_used)}
+      {used !== null && (
+        <div title="context.dev credits used by this search.">
+          <div className="flex items-baseline justify-between">
+            <span>context.dev credits</span>
+            <span className="tabular-nums">
+              <span className="font-semibold">{formatNumber(used)}</span>
+              {ceiling ? (
+                <span className="text-muted-foreground">
+                  {" "}
+                  / {formatNumber(ceiling)} per search
+                </span>
+              ) : null}
             </span>
-            {ceiling ? (
-              <span className="text-muted-foreground">
-                {" "}
-                / {formatNumber(ceiling)} per search
-              </span>
-            ) : null}
-          </span>
-        </div>
-        {ceiling ? (
-          <div className="mt-1.5">
-            <MetricBar
-              segments={[
-                { value: health.credits_used, className: "bg-primary" },
-              ]}
-              total={ceiling}
-              label={`${health.credits_used} of ${ceiling} credits used`}
-            />
           </div>
-        ) : null}
-      </div>
-
-      {allGood ? (
-        <p
-          className="flex items-center gap-2 text-muted-foreground"
-          title={`${health.companies_needing_no_paid_lookup} ${plural(
-            health.companies_needing_no_paid_lookup,
-            "company",
-            "companies",
-          )} needed no paid lookup`}
-        >
-          <CheckCircle2 className="size-4 text-success" aria-hidden="true" /> No
-          problems reported
-        </p>
-      ) : (
+          {ceiling ? (
+            <div className="mt-1.5">
+              <MetricBar
+                segments={[{ value: used, className: "bg-primary" }]}
+                total={ceiling}
+                label={`${used} of ${ceiling} credits used`}
+              />
+            </div>
+          ) : null}
+        </div>
+      )}
+      {health.budget_exhausted && (
         <ul className="flex flex-col gap-1">
-          {health.budget_exhausted && (
-            <li className="flex items-start gap-2">
-              <AlertTriangle
-                className="mt-0.5 size-4 text-warning"
-                aria-hidden="true"
-              />
-              Credit limit reached — later companies used scraper data only.
-            </li>
-          )}
-          {health.enrichment_failed > 0 && (
-            <li className="flex items-start gap-2">
-              <AlertTriangle
-                className="mt-0.5 size-4 text-warning"
-                aria-hidden="true"
-              />
-              {health.enrichment_failed}{" "}
-              {plural(health.enrichment_failed, "company", "companies")} could
-              not be enriched.
-            </li>
-          )}
-          {errors.map(([branch, n]) => (
-            <li key={branch} className="flex items-start gap-2">
-              <AlertTriangle
-                className="mt-0.5 size-4 text-warning"
-                aria-hidden="true"
-              />
-              {n} {BRANCH_LABELS[branch] ?? branch} failed (companies kept).
-            </li>
-          ))}
+          <Problem>{LIMIT_REACHED}</Problem>
         </ul>
       )}
       <UsageSummaryCard />
     </div>
+  );
+}
+
+// Whether anything went wrong: companies that could not be enriched and provider lookups that
+// failed. For admins only (activity.view); other roles get these fields as null.
+export function HealthPanel({ health }: { health: DashboardHealth | null }) {
+  if (health === null) return <SkeletonLines lines={2} />;
+  const failed = health.enrichment_failed ?? 0;
+  const errors = Object.entries(health.provider_errors ?? {});
+  const noPaid = health.companies_needing_no_paid_lookup;
+  if (failed === 0 && errors.length === 0) {
+    return (
+      <p
+        className="flex items-center gap-2 text-sm text-muted-foreground"
+        title={
+          noPaid === null
+            ? undefined
+            : `${noPaid} ${plural(noPaid, "company", "companies")} needed no paid lookup`
+        }
+      >
+        <CheckCircle2 className="size-4 text-success" aria-hidden="true" /> No
+        problems reported
+      </p>
+    );
+  }
+  return (
+    <ul className="flex flex-col gap-1 text-sm">
+      {failed > 0 && (
+        <Problem>
+          {failed} {plural(failed, "company", "companies")} could not be
+          enriched.
+        </Problem>
+      )}
+      {errors.map(([branch, n]) => (
+        <Problem key={branch}>
+          {n} {BRANCH_LABELS[branch] ?? branch} failed (companies kept).
+        </Problem>
+      ))}
+    </ul>
   );
 }

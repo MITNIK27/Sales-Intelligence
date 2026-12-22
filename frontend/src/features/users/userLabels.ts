@@ -33,7 +33,9 @@ export function initials(
 }
 
 // What each permission means for the person who has it, as something they look after (the
-// profile page). Worded as part of the work, not as features of a plan.
+// profile page). Worded as part of the work, not as features of a plan. Actions everyone has as
+// part of the everyday work (knowledge.search) are left out on purpose: they are not something a
+// person looks after.
 export const RESPONSIBILITY: Record<string, string> = {
   "users.manage": "Who can use SI: invitations, roles and access requests",
   "users.grant_admin": "Who becomes an admin",
@@ -48,6 +50,7 @@ export const RESPONSIBILITY: Record<string, string> = {
   "bulk.jobs": "Bulk jobs: scraping, verifying and qualifying many companies",
   "bulk.dismiss": 'Marking many companies "not a fit" at once',
   "system.view": "The system's health, on the Monitor",
+  "activity.view": "Team activity and system health on the dashboard",
   "writing_defaults.manage": "The team's default writing style",
 };
 

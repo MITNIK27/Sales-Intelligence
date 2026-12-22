@@ -14,8 +14,10 @@ class Action(StrEnum):
     USERS_MANAGE = "users.manage"
     # Making someone an admin, or changing or disabling an admin.
     USERS_GRANT_ADMIN = "users.grant_admin"
-    # What the AI and search calls cost (`/usage/summary`, the cost card on the dashboard). The
-    # dashboard itself is everyone's home page and stays open.
+    # What the AI and search calls cost: `/usage/summary` and the cost card on the dashboard, and
+    # the context.dev credits a search used (dashboard, a search's summary, its job). Without it a
+    # person still sees that a credit limit was reached, never the numbers (the owner,
+    # 2026-12-23). The dashboard itself is everyone's home page and stays open.
     USAGE_VIEW = "usage.view"
     # Our offerings: products, buyer profiles, the website sync, coverage, proposals.
     OFFERINGS_MANAGE = "offerings.manage"
@@ -44,6 +46,10 @@ class Action(StrEnum):
     # The search on Our Offerings (Phase 12): ask questions answered from our own material, and see
     # one's own earlier searches. Each question is one Gemini call.
     KNOWLEDGE_SEARCH = "knowledge.search"
+    # Team activity and system health on the dashboard: the recent-activity feed (every search,
+    # draft and message across the team) and enrichment failures and provider errors. Admins only,
+    # like the Monitor (the owner, 2026-12-23).
+    ACTIVITY_VIEW = "activity.view"
 
 
 _EVERYONE = (USER_ROLE_ADMIN, USER_ROLE_MANAGER, USER_ROLE_REP)
@@ -64,6 +70,7 @@ PERMISSIONS: dict[Action, tuple[str, ...]] = {
     Action.SYSTEM_VIEW: (USER_ROLE_ADMIN,),
     Action.WRITING_DEFAULTS_MANAGE: _LEADS,
     Action.KNOWLEDGE_SEARCH: _EVERYONE,
+    Action.ACTIVITY_VIEW: (USER_ROLE_ADMIN,),
 }
 
 

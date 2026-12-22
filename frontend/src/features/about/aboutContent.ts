@@ -344,7 +344,7 @@ export const ROLES: { id: UserRole; role: string; part: string }[] = [
   {
     id: "admin",
     role: "Admin",
-    part: "Looks after the team and the system: everything a manager does, plus the Monitor and who becomes an admin.",
+    part: "Looks after the team and the system: everything a manager does, plus team activity and system health on the dashboard, the Monitor, and who becomes an admin.",
   },
 ];
 

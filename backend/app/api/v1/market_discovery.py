@@ -8,8 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.tenancy import DEFAULT_ORGANIZATION_ID
 from app.db.session import get_db
 from app.modules.ai_recommendation.gemini_client import GeminiClientError
-from app.modules.auth.deps import require
+from app.modules.auth.deps import require, signed_in
+from app.modules.auth.models import User
 from app.modules.auth.permissions import Action
+from app.modules.auth.visibility import credits_for
 from app.modules.ingestion.market_discovery import (
     confirm_market_discovery,
     get_default_market_description_parser,
@@ -173,12 +175,16 @@ async def get_market_discovery_worklist_endpoint(
 
 @router.get("/{run_id}", response_model=MarketDiscoveryRunOut)
 async def get_market_discovery_run_endpoint(
-    run_id: uuid.UUID, session: AsyncSession = Depends(get_db)
+    run_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db),
+    user: User = Depends(signed_in),
 ) -> MarketDiscoveryRunOut:
     run = await get_market_discovery_run(session, DEFAULT_ORGANIZATION_ID, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="market discovery run not found")
-    return MarketDiscoveryRunOut.model_validate(run)
+    out = MarketDiscoveryRunOut.model_validate(run)
+    # Credit numbers only for roles that see cost; "limit reached" stays for everyone.
+    return out.model_copy(update={"summary": credits_for(user.role, out.summary)})
 
 
 @router.get("/{run_id}/offerings")

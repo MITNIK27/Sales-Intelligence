@@ -21,6 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
+from app.modules.auth.permissions import Action, allowed
+from app.modules.auth.visibility import credits_for
 from app.modules.companies.models import ENRICHMENT_STATUS_FAILED, Company
 from app.modules.contacts.models import Contact
 from app.modules.dashboard.schemas import (
@@ -661,3 +663,48 @@ async def list_run_stats(
         ids = await _company_ids_for_run(session, organization_id, run)
         items.append(_run_stats(run, await _load(session, ids)))
     return RunList(items=items, total=len(runs), limit=limit, offset=offset)
+
+
+def overview_for_role(overview: Overview, role: str) -> Overview:
+    """The dashboard as this role may see it (the owner, 2026-12-23): team activity and the
+    problems in Cost and health only with `activity.view` (admins); credit numbers only with
+    `usage.view` (admins and managers). Whether a credit limit was reached stays for everyone."""
+    see_activity = allowed(role, Action.ACTIVITY_VIEW)
+    see_cost = allowed(role, Action.USAGE_VIEW)
+    health = overview.health.model_copy(
+        update={
+            **({} if see_cost else {"credits_used": None, "credit_ceiling": None}),
+            **(
+                {}
+                if see_activity
+                else {
+                    "companies_needing_no_paid_lookup": None,
+                    "enrichment_failed": None,
+                    "provider_errors": None,
+                    "notes": None,
+                }
+            ),
+        }
+    )
+    run = overview.run
+    if run is not None and run.pipeline is not None:
+        run = run.model_copy(update={"pipeline": credits_for(role, run.pipeline)})
+    return overview.model_copy(
+        update={
+            "activity": overview.activity if see_activity else None,
+            "health": health,
+            "kpis": overview.kpis
+            if see_cost
+            else overview.kpis.model_copy(update={"credits_used": None}),
+            "run": run,
+        }
+    )
+
+
+def runs_for_role(runs: RunList, role: str) -> RunList:
+    """The searches list as this role may see it: credits only with `usage.view`."""
+    if allowed(role, Action.USAGE_VIEW):
+        return runs
+    return runs.model_copy(
+        update={"items": [item.model_copy(update={"credits_used": None}) for item in runs.items]}
+    )

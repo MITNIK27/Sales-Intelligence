@@ -535,6 +535,16 @@ were written. See [ADR 0018](decisions/0018-pitch-chain.md).
   eval task `learn_style` awaits its first report; migration `d9a4e6b2c815` awaits rehearsal and the
   owner's go.
 
+## Who sees what (Phase 18) — **Built; awaiting a browser check**
+
+- Decided by the owner, 2026-12-23 (ADR 0017 note). Team activity and system health on the
+  dashboard are for admins only (new `activity.view`), like the Monitor. Cost (credits and
+  estimated spend) is for admins and managers (`usage.view`); managers see a folded "Cost" section
+  instead of "Activity and usage". Reps see neither, and a Market Discovery run shows them only
+  "Credit limit reached", without numbers. User Management is unchanged: managers see the admins
+  but cannot change them.
+- The server holds the hidden fields back, not only the screen. No migration: roles live in code.
+
 ## The guide on a first visit (Phase 17) — **Built; awaiting migration and a browser check**
 
 - Asked for by the owner, 2026-12-23: new people, and once everyone who signed up before, should

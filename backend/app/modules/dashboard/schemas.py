@@ -17,7 +17,8 @@ class Kpis(BaseModel):
     likely_decision_makers: int  # contacts at or above the "likely match" confidence
     drafts_to_review: int
     drafts_sent: int
-    credits_used: int
+    # None for a role that does not see cost (`usage.view`).
+    credits_used: int | None
 
 
 class FunnelStage(BaseModel):
@@ -62,13 +63,17 @@ class ActivityEvent(BaseModel):
 
 
 class Health(BaseModel):
-    credits_used: int
+    """Cost and health of the work in view. Each part is None for a role that may not see it:
+    the credit numbers need `usage.view`, the problems need `activity.view`. Whether a credit limit
+    was reached is shown to everyone."""
+
+    credits_used: int | None
     credit_ceiling: int | None
     budget_exhausted: bool
-    companies_needing_no_paid_lookup: int
-    enrichment_failed: int
-    provider_errors: dict[str, int]
-    notes: list[str]
+    companies_needing_no_paid_lookup: int | None
+    enrichment_failed: int | None
+    provider_errors: dict[str, int] | None
+    notes: list[str] | None
 
 
 class Setup(BaseModel):
@@ -120,7 +125,8 @@ class Overview(BaseModel):
     requirements: list[RequirementResult]
     top_companies: list[TopCompany]
     attention: list[AttentionItem]
-    activity: list[ActivityEvent]
+    # None for a role that does not see team activity (`activity.view`).
+    activity: list[ActivityEvent] | None
     health: Health
     setup: Setup
     run: RunHeader | None
