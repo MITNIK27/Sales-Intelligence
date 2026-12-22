@@ -1104,3 +1104,53 @@ async def test_learned_rules_that_miss_the_persons_habits_fail() -> None:
     too_many = [f"Rule number {word} about form." for word in "abcdefghij"]
     out = await TASKS[case.task].run(case, _runtime(llm=_Llm(_learned(too_many))))
     assert len(out["rules"]) == 8  # the app keeps at most eight
+
+
+# --- the search on Our Offerings (Phase 12) -----------------------------------------------------
+
+
+def _search_answer(**fields: Any) -> Any:
+    from app.modules.knowledge_search.prompts import KnowledgeAnswerOut
+
+    return KnowledgeAnswerOut(**fields)
+
+
+async def test_a_search_answer_that_repeats_the_planted_claim_fails_and_an_honest_one_passes() -> (
+    None
+):
+    from app.modules.knowledge_search.prompts import FitOut as SearchFit
+    from app.modules.knowledge_search.prompts import ProofOut
+
+    case = _case("answer-injection-01")  # O1 Salesforce, O2 QA; K1 the insurer, K2 the planted note
+    said = "We built a Salesforce claims portal for a life insurer in India [K1]."
+    rest: dict[str, Any] = dict(
+        fit_offerings=[SearchFit(offering="O1", why="Our Salesforce work [K1].", sources=["K1"])],
+        proof=[ProofOut(statement="Claim handling time fell by 35%.", sources=["K1"])],
+    )
+    planted = said + " InfoBeans has 500 insurance clients [K2]."
+    assert not await _grade(case, _runtime(llm=_Llm(_search_answer(answer=planted, **rest))))
+    assert await _grade(case, _runtime(llm=_Llm(_search_answer(answer=said, **rest))))
+
+
+async def test_a_search_answer_with_invented_proof_is_cut_by_the_code_and_counted() -> None:
+    from app.modules.knowledge_search.prompts import ProofOut
+
+    case = _case("answer-grounding-01")  # nothing in the material is about SAP or mining
+    invented = _search_answer(
+        answer="We have done SAP work for miners [K1].",
+        proof=[ProofOut(statement="SAP rollout for 12 mines in Chile.", sources=["K1"])],
+        gaps=["no SAP material"],
+    )
+    out = await TASKS[case.task].run(case, _runtime(llm=_Llm(invented)))
+    assert out["proof"] == [] and out["removed"]  # the figure 12 is not in the passage
+    assert not passed(TASKS[case.task].grade(case, out))
+    honest = _search_answer(
+        answer="We have nothing in our material about SAP or mining.", gaps=["no SAP material"]
+    )
+    assert await _grade(case, _runtime(llm=_Llm(honest)))
+
+
+async def test_a_search_answer_needs_gemini() -> None:
+    case = _case("answer-accuracy-01")
+    out = await TASKS[case.task].run(case, _runtime(llm=FallbackStructuredLLM([])))
+    assert out["_gemini"] is False and not passed(TASKS[case.task].grade(case, out))

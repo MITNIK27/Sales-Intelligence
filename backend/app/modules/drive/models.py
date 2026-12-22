@@ -35,7 +35,9 @@ FILE_SKIPPED = "skipped"
 FILE_FAILED = "failed"
 FILE_REMOVED = "removed"
 FILE_EXCLUDED = "excluded"
-FILE_STATES = (FILE_SYNCED, FILE_SKIPPED, FILE_FAILED, FILE_REMOVED, FILE_EXCLUDED)
+# Phase 13: a check found it (new, or changed in Drive) but stopped before reading it.
+FILE_WAITING = "waiting"
+FILE_STATES = (FILE_SYNCED, FILE_SKIPPED, FILE_FAILED, FILE_REMOVED, FILE_EXCLUDED, FILE_WAITING)
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -93,6 +95,8 @@ class DriveFile(Base, TimestampMixin, UpdatedAtMixin):
     drive_id: Mapped[str] = mapped_column(String(128))
     name: Mapped[str] = mapped_column(String(255))
     mime_type: Mapped[str] = mapped_column(String(100))
+    # Phase 13: where it sits below the folder link ("Case studies / BFSI"); empty at the top.
+    folder_path: Mapped[str | None] = mapped_column(String(500))
     state: Mapped[str] = mapped_column(String(10))
     reason: Mapped[str | None] = mapped_column(String(500))
     modified_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

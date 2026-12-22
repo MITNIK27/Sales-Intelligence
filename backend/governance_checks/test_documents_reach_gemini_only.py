@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from app.core.config import Settings
 from app.modules.documents import cards
 from app.modules.documents.knowledge import Passage, generate_with_knowledge, pack
+from app.modules.knowledge_search.service import Library, write_answer
 from app.modules.llm.structured import FallbackStructuredLLM, LLMError, StructuredLLM
 
 APP = Path(__file__).resolve().parent.parent / "app"
@@ -29,6 +30,11 @@ ALLOWED = {
     "modules/ai_recommendation/service.py": (
         "passes them to the recommendation generator, whose only implementations are "
         "GeminiRecommendationGenerator (calls gemini_client directly) and the offline mock"
+    ),
+    "modules/knowledge_search/service.py": (
+        "the Our Offerings search: `write_answer` restricts the chain to KNOWLEDGE_VENDORS and, "
+        "with no Gemini, writes no answer at all (it never asks without the passages, since the "
+        "passages are the answer); checked by the test at the end of this file"
     ),
 }
 
@@ -134,3 +140,18 @@ def test_the_pitch_chain_email_prompt_is_built_only_by_the_gemini_draft_generato
     gemini_class = source.split("class GeminiDraftGenerator", 1)[1]
     assert "build_chain_draft_prompt(" in gemini_class
     assert "build_chain_draft_prompt(" not in source.split("class GeminiDraftGenerator", 1)[0]
+
+
+async def test_the_offerings_search_asks_gemini_only_and_nobody_else_when_it_fails() -> None:
+    """The search on Our Offerings (Phase 12) sends passages and offerings to Gemini only. When
+    Gemini fails or is missing, no other vendor is asked, with or without the passages."""
+    knowledge = pack([Passage("Deck", "Slide 1", "We moved 40 plants.", chunk_id="c1")], 1000)
+    library = Library({}, knowledge.block, "[O1] Cloud (service)")
+    groq, gemini = _Vendor("groq"), _Vendor("gemini", fail=True)
+    written = await write_answer(FallbackStructuredLLM([groq, gemini]), "cloud?", library)
+    assert written.checked is None and groq.prompts == []
+    assert gemini.prompts and "We moved 40 plants." in gemini.prompts[0]
+
+    groq_only = _Vendor("groq")
+    written = await write_answer(FallbackStructuredLLM([groq_only]), "cloud?", library)
+    assert written.checked is None and groq_only.prompts == []

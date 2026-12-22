@@ -41,6 +41,9 @@ class Action(StrEnum):
     # The team's default writing style, used by anyone who has not set their own. Everyone sets
     # their own style; that needs no action here.
     WRITING_DEFAULTS_MANAGE = "writing_defaults.manage"
+    # The search on Our Offerings (Phase 12): ask questions answered from our own material, and see
+    # one's own earlier searches. Each question is one Gemini call.
+    KNOWLEDGE_SEARCH = "knowledge.search"
 
 
 _EVERYONE = (USER_ROLE_ADMIN, USER_ROLE_MANAGER, USER_ROLE_REP)
@@ -60,6 +63,7 @@ PERMISSIONS: dict[Action, tuple[str, ...]] = {
     Action.BULK_DISMISS: _EVERYONE,
     Action.SYSTEM_VIEW: (USER_ROLE_ADMIN,),
     Action.WRITING_DEFAULTS_MANAGE: _LEADS,
+    Action.KNOWLEDGE_SEARCH: _EVERYONE,
 }
 
 

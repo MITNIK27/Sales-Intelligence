@@ -23,7 +23,8 @@ AI Analysis    →  modules/qualification, modules/role_relevance, modules/ai_re
                   modules/products, modules/offerings, modules/opportunity,
                   modules/quicklook (+ modules/llm)
 Knowledge      →  modules/documents (our own decks, PDFs and Word files, read into passages,
-                  summaries and knowledge cards that the AI Analysis modules draw on)
+                  summaries and knowledge cards that the AI Analysis modules draw on),
+                  modules/knowledge_search (the search on Our Offerings, answered from them)
 Reach Out      →  modules/pitch (the reviewed reason), modules/draft, modules/outreach
 Orchestration  →  modules/orchestrator (the one-prompt pipeline chaining the stages above)
 ```
@@ -54,7 +55,10 @@ intentionally minimal:
   process is enforced by a Postgres advisory lock that dies with the process. It runs several jobs at
   once (`WORKER_MAX_CONCURRENT_JOBS`, default 4, of which at most `WORKER_MAX_LONG_JOBS`, default 2,
   may be long ones; `jobs/lanes.py`), so a long job never holds up a quick one, and two jobs about the
-  same company or run never run together. On a server the worker
+  same company or run never run together; nor do two jobs of the same reading batch (Phase 13: the
+  files of one folder or one upload, `documents/batches.py`), so a folder is read one file at a time
+  in a single slot. Jobs that may not start yet are left out in the claim query itself, so a long
+  queue of one folder never hides a job queued after it. On a server the worker
   runs in its scheduled mode (`--budget-seconds`, started every minute by the team's scheduler): a
   hung or crashed run is replaced within a minute, and a new run first puts any job a dead worker left
   `running` back in the queue (once; a job stuck twice is failed). It writes a heartbeat
@@ -195,6 +199,30 @@ kept in `quick_check_history` with a copy of its answer, and the page lists each
 earlier checks below the search. The page route is `/qualification/check` and the component is
 `QuickLookPage`.
 
+## Search on Our Offerings (Phase 12)
+One page, `/offerings` ("Our Offerings", `features/offerings/OurOfferingsPage.tsx`), holds what we sell:
+a search at the top, then two tabs, Documents and Website offerings (`?tab=`). `/documents` and
+`/products` redirect to the right tab and keep `?document=` ([ADR 0023](decisions/0023-internal-search.md)).
+
+`modules/knowledge_search/` answers a question such as "Salesforce in Indian insurance companies"
+from our own material only:
+- `find_library` gathers the best matching knowledge cards and passages (the hybrid search in
+  `documents/retrieval.py`, optionally limited to business units), then the approved offerings.
+  It labels them K1... and O1....
+- `write_answer` makes one Gemini-only call (G1) with everything fenced (G2), then `checks.py`
+  removes unknown labels and offerings, plus proof without a source or with a figure its source lacks (G3).
+- The turn is kept in `knowledge_turns`, under a conversation in `knowledge_threads`. It holds the
+  checked answer and a copy of each cited source, so an earlier search reads as it was.
+
+A follow-up is searched together with the first question. The answer gives offerings that fit,
+proof, gaps, steps to get ready, a suggested Market Discovery request, a Quick Check focus and
+follow-up questions. The page passes those to Market Discovery and Quick Check as router state.
+
+API: `POST /knowledge-search`, `POST /knowledge-search/{id}/turns`, `GET /knowledge-search/history`,
+`GET /knowledge-search/{id}`. All need `knowledge.search`, and each person sees their own.
+Each person can ask `KNOWLEDGE_SEARCH_DAILY_LIMIT` questions a day. If Gemini cannot answer, the turn
+is kept as failed, with the passages that matched.
+
 ## Documents Knowledge Base (Phase 8)
 `modules/documents/` turns our own files into knowledge the AI flows can cite
 ([ADR 0015](decisions/0015-documents-knowledge-base.md)):
@@ -324,7 +352,7 @@ rewrite prompts. The page also shows how much they change each email, month by m
 ## Google Drive Links (ADR 0021)
 
 Sales material lives in Google Drive as separate links (decks, folders, sheets) across the five
-business units. Anyone adds links on the Documents page, each with its business unit, and checks
+business units. Anyone adds links on the Documents tab of Our Offerings, each with its business unit, and checks
 the links they added (`documents.add_drive_link`); managers and admins check all, pause, remove and
 take files out (`documents.manage_drive`, `drive/service.py`). The worker's `sync_drive` job (on "Check
 now", and daily with a service account) reads them read-only (`drive/sync.py`): it checks each link can be opened, lists a
@@ -336,7 +364,7 @@ as over 10 MB is read through the Slides API instead, `drive/slides.py`: a "Slid
 with text, tables and speaker notes, no pictures; the file's row says so); a Sheet is read cell by cell
 (`drive/sheets.py`) into Markdown, one section per tab and one paragraph per row with its column
 names, and its Drive links become links of their own, one level deep. A file gone from Drive is
-marked removed and its document kept; a file a person takes out (or deletes on the Documents page) is
+marked removed and its document kept; a file a person takes out (or deletes on the Documents tab) is
 not read again until let back in. One bad link or file never stops the run.
 
 Whose Google access reads the links is one setting, `DRIVE_ACCESS` (ADR 0021):

@@ -173,6 +173,20 @@ export const PAGES: PageGuide[] = [
     gets: "A clear next step, without hunting for it.",
   },
   {
+    to: "/offerings",
+    title: "Our Offerings",
+    group: "Workspace",
+    what: "Everything about what InfoBeans sells, in one place: a search over our own material, our documents, and the offerings from our website.",
+    how: [
+      'Ask the search at the top a question, such as "Salesforce in Indian insurance companies". It answers only from our documents and offerings, shows which ones fit, the proof we can show, what we have no material for and how to get ready, and cites every source.',
+      "Ask follow-up questions in the same conversation, then go to Market Discovery or Quick Check to find the companies. Your earlier searches are kept for you alone.",
+      "Documents tab: upload decks, PDFs, Word and text files, or add Google Drive links. SI reads each into a summary and short knowledge cards, checked against the page they came from. A changed Drive file becomes a new version. Managers check all links, pause, remove and delete.",
+      "Website offerings tab: offerings are read from the InfoBeans website as proposals, and a person approves each one. Offerings you add by hand are never changed by the website check.",
+    ],
+    gets: "An approved list of what we sell, proof for every pitch, and answers you can trace to the page they came from.",
+    tip: "Only Google Gemini reads document content. When we have no material on something, the search says so instead of guessing.",
+  },
+  {
     to: "/market-discovery",
     title: "Market Discovery",
     group: "Workspace",
@@ -227,18 +241,6 @@ export const PAGES: PageGuide[] = [
     tip: "Finish your edits before you mark an email sent: what is on screen is what is recorded.",
   },
   {
-    to: "/products",
-    title: "Our Offerings",
-    group: "Configure",
-    what: "What InfoBeans sells. SI uses this list to decide what to pitch.",
-    how: [
-      "Offerings are imported from the InfoBeans website as proposals.",
-      "A person approves each one before it is used.",
-      "Offerings you add by hand are kept and never changed by the website check.",
-    ],
-    gets: "An approved, current list that every pitch draws from.",
-  },
-  {
     to: "/role-categories",
     title: "Role Categories",
     group: "Configure",
@@ -248,21 +250,6 @@ export const PAGES: PageGuide[] = [
       "SI uses them to sort each company's people and pick who to write to.",
     ],
     gets: "People sorted by how much they matter to the deal.",
-  },
-  {
-    to: "/documents",
-    title: "Documents",
-    group: "Configure",
-    what: "Decks, PDFs, Word and text files about what we sell and what we have done, uploaded or read from Google Drive.",
-    how: [
-      "Upload a file. SI reads it into a summary and short knowledge cards, each checked against the page it came from.",
-      'Documents marked "From Drive" are read from Google Drive and kept up to date: a changed file becomes a new version.',
-      "Add a Drive link and check it with your own read-only Google access. Managers check all links, pause, remove and delete.",
-      'Case studies and results become proof in pitches, cited as "From our documents".',
-      "Hide a card that is wrong.",
-    ],
-    gets: "Proof for every pitch, cited to the page it came from.",
-    tip: "Only Google Gemini reads document content.",
   },
   {
     to: "/users",

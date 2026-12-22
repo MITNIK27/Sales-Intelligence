@@ -26,6 +26,7 @@ from app.modules.ai_recommendation.gemini_client import (
     GeminiRateLimitedError,
     embed_texts,
 )
+from app.modules.documents.batches import version_batch, with_batch
 from app.modules.documents.models import (
     EMBEDDING_DIMENSIONS,
     EVENT_OK,
@@ -224,7 +225,10 @@ async def queue_missing_embeddings(session: AsyncSession) -> int:
         if busy:
             continue
         await enqueue_job(
-            session, organization_id, JOB_TYPE_EMBED_DOCUMENT, {"version_id": str(version_id)}
+            session,
+            organization_id,
+            JOB_TYPE_EMBED_DOCUMENT,
+            with_batch({"version_id": str(version_id)}, await version_batch(session, version_id)),
         )
         queued += 1
     return queued
@@ -236,5 +240,8 @@ async def queue_embedding(
     """Queue the vectors for a version that has just been read (does nothing while off)."""
     if embeddings_available(get_settings()):
         await enqueue_job(
-            session, organization_id, JOB_TYPE_EMBED_DOCUMENT, {"version_id": str(version_id)}
+            session,
+            organization_id,
+            JOB_TYPE_EMBED_DOCUMENT,
+            with_batch({"version_id": str(version_id)}, await version_batch(session, version_id)),
         )

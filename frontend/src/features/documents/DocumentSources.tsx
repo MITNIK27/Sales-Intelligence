@@ -2,6 +2,7 @@ import { FileText } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import type { KnowledgeRef } from "@/api/types";
+import { documentLink } from "@/lib/offerings";
 
 // Which of our documents a model used when it wrote about an offering. Only passages its text cites
 // are listed; each opens the document in the library. A knowledge card shows its fact as well.
@@ -20,7 +21,7 @@ export function DocumentSources({
       {cited.map((ref) => (
         <Link
           key={ref.label}
-          to={`/documents?document=${encodeURIComponent(ref.document_id)}`}
+          to={documentLink(ref.document_id)}
           title={ref.statement ?? undefined}
           className="inline-flex max-w-full items-center gap-1 border border-border px-2 py-0.5 hover:border-primary hover:text-primary-text"
         >

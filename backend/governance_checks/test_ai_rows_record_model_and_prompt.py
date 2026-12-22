@@ -7,6 +7,7 @@ from sqlalchemy.orm import DeclarativeBase
 from app.modules.ai_recommendation.models import Recommendation
 from app.modules.documents.models import DocumentAsset, DocumentSummary, KnowledgeCard
 from app.modules.draft.models import Draft
+from app.modules.knowledge_search.models import KnowledgeTurn
 from app.modules.offerings.models import OfferingProposal
 from app.modules.opportunity.models import (
     ContactOpportunityRelevance,
@@ -29,6 +30,7 @@ AI_TABLES: list[type[DeclarativeBase]] = [
     DocumentSummary,
     Draft,
     KnowledgeCard,
+    KnowledgeTurn,
     LearnedStyleRule,
     OfferingProposal,
     OpportunityAssessment,

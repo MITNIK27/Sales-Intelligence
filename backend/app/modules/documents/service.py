@@ -15,6 +15,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
+from app.modules.documents.batches import BATCH_FIELD, clean_folder, with_batch
 from app.modules.documents.chunking import ChunkConfig
 from app.modules.documents.detect import detect_media_type
 from app.modules.documents.models import (
@@ -58,6 +59,7 @@ from app.modules.documents.schemas import (
     SummaryOut,
     VersionOut,
 )
+from app.modules.jobs.models import STATUS_PENDING as JOB_PENDING
 from app.modules.jobs.models import Job
 from app.modules.jobs.service import enqueue_job
 from app.modules.products.models import Product
@@ -250,6 +252,7 @@ async def _queue_version(
     digest: str,
     data: bytes,
     describe_pictures: bool | None = None,
+    batch_key: str | None = None,
 ) -> tuple[DocumentVersion, Job]:
     version = DocumentVersion(
         organization_id=organization_id,
@@ -260,6 +263,7 @@ async def _queue_version(
         content_hash=digest,
         size_bytes=len(data),
         status=STATUS_QUEUED,
+        batch_key=batch_key,
     )
     session.add(version)
     await session.flush()
@@ -269,11 +273,14 @@ async def _queue_version(
         session,
         organization_id,
         JOB_TYPE_INGEST_DOCUMENT,
-        {
-            "document_id": str(document.id),
-            "version_id": str(version.id),
-            "describe_pictures": describe_pictures,
-        },
+        with_batch(
+            {
+                "document_id": str(document.id),
+                "version_id": str(version.id),
+                "describe_pictures": describe_pictures,
+            },
+            batch_key,
+        ),
     )
     await session.flush()
     return version, job
@@ -288,9 +295,13 @@ async def create_document(
     name: str | None = None,
     product_ids: list[uuid.UUID] | None = None,
     describe_pictures: bool | None = None,
+    folder: str | None = None,
+    batch_key: str | None = None,
 ) -> DocumentDetail:
     """Adds a new document and queues it to be read. Raises `DocumentReadError` for a file that
-    cannot be used, `DuplicateDocumentError` for one already in the library."""
+    cannot be used, `DuplicateDocumentError` for one already in the library. `folder` is where it
+    came from, for the library's grouping; files sharing a `batch_key` are read one at a time
+    (`documents.batches`)."""
     settings = get_settings()
     media_type = _check_file(filename, data, settings)
     digest = hashlib.sha256(data).hexdigest()
@@ -301,6 +312,7 @@ async def create_document(
         organization_id=organization_id,
         name=display_name(name, filename),
         uploaded_by=current_user_id(),
+        folder=clean_folder(folder),
     )
     session.add(document)
     await session.flush()
@@ -314,6 +326,7 @@ async def create_document(
         digest=digest,
         data=data,
         describe_pictures=describe_pictures,
+        batch_key=batch_key,
     )
     session.add_all(DocumentOffering(document_id=document.id, product_id=p) for p in offering_ids)
     await record_audit(session, organization_id, document, AUDIT_UPLOADED, f"Uploaded {filename}")
@@ -331,6 +344,7 @@ async def add_version(
     filename: str,
     data: bytes,
     describe_pictures: bool | None = None,
+    batch_key: str | None = None,
 ) -> DocumentDetail:
     """Uploads a changed file as the next version of a document. The old version keeps being used
     until the new one is read; then it is archived."""
@@ -352,6 +366,7 @@ async def add_version(
         digest=digest,
         data=data,
         describe_pictures=describe_pictures,
+        batch_key=batch_key,
     )
     document.updated_at = datetime.now(UTC)
     await record_audit(
@@ -397,11 +412,14 @@ async def reprocess(
         session,
         organization_id,
         JOB_TYPE_INGEST_DOCUMENT,
-        {
-            "document_id": str(document_id),
-            "version_id": str(version.id),
-            "describe_pictures": describe_pictures,
-        },
+        with_batch(
+            {
+                "document_id": str(document_id),
+                "version_id": str(version.id),
+                "describe_pictures": describe_pictures,
+            },
+            version.batch_key,
+        ),
     )
     await session.flush()
     out = await get_document(session, organization_id, document_id)
@@ -523,6 +541,10 @@ async def _summaries(
         .all()
     )
 
+    positions = await queue_positions(
+        session, [vs[-1].id for vs in versions.values() if vs[-1].status == STATUS_QUEUED]
+    )
+
     out: list[DocumentOut] = []
     for document in documents:
         vs = versions[document.id]
@@ -552,11 +574,68 @@ async def _summaries(
                 source_url=document.source_url,
                 source_modified_at=document.source_modified_at,
                 business_unit=document.business_unit,
+                folder=document.folder,
+                queue_position=positions.get(newest.id),
                 created_at=document.created_at,
                 updated_at=document.updated_at,
             )
         )
     return out
+
+
+async def reading_states(
+    session: AsyncSession, organization_id: uuid.UUID, document_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, tuple[str, int | None]]:
+    """For each document: the status of its newest version (queued, processing, ready, failed)
+    and, while it waits, its place in line."""
+    if not document_ids:
+        return {}
+    newest: dict[uuid.UUID, DocumentVersion] = {}
+    for version in (
+        await session.execute(
+            select(DocumentVersion)
+            .where(
+                DocumentVersion.organization_id == organization_id,
+                DocumentVersion.document_id.in_(document_ids),
+            )
+            .order_by(DocumentVersion.version)
+        )
+    ).scalars():
+        newest[version.document_id] = version
+    positions = await queue_positions(
+        session, [v.id for v in newest.values() if v.status == STATUS_QUEUED]
+    )
+    return {doc: (v.status, positions.get(v.id)) for doc, v in newest.items()}
+
+
+async def queue_positions(
+    session: AsyncSession, version_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """Where each waiting version is in line to be read, 1 being next. Files of one batch are read
+    one at a time, so a batched file counts only the files of its own batch ahead of it; a file
+    uploaded on its own counts every waiting file ahead of it."""
+    if not version_ids:
+        return {}
+    wanted = {str(v) for v in version_ids}
+    waiting = (
+        await session.execute(
+            select(Job.payload)
+            .where(Job.job_type == JOB_TYPE_INGEST_DOCUMENT, Job.status == JOB_PENDING)
+            .order_by(Job.created_at)
+        )
+    ).scalars()
+    positions: dict[uuid.UUID, int] = {}
+    ahead: dict[str | None, int] = defaultdict(int)
+    total = 0
+    for payload in waiting:
+        payload = payload or {}
+        batch = payload.get(BATCH_FIELD)
+        total += 1
+        ahead[batch] += 1
+        version = payload.get("version_id")
+        if version in wanted:
+            positions[uuid.UUID(version)] = ahead[batch] if batch else total
+    return positions
 
 
 def _shown(versions: list[DocumentVersion]) -> DocumentVersion:

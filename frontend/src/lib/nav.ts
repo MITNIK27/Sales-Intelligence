@@ -1,7 +1,6 @@
 import {
   Activity,
   Compass,
-  FileText,
   LayoutDashboard,
   Package,
   Send,
@@ -14,7 +13,7 @@ import {
 } from "lucide-react";
 
 import { ACTIONS } from "@/auth/types";
-import { OFFERINGS_LABEL } from "@/lib/offerings";
+import { OFFERINGS_LABEL, OFFERINGS_PATH } from "@/lib/offerings";
 
 export interface NavItem {
   to: string;
@@ -32,6 +31,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Workspace",
     items: [
       { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+      { to: OFFERINGS_PATH, label: OFFERINGS_LABEL, icon: Package },
       { to: "/market-discovery", label: "Market Discovery", icon: Compass },
       { to: "/qualification/check", label: "Quick Check", icon: Zap },
       { to: "/companies", label: "Companies", icon: Users },
@@ -41,9 +41,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Configure",
     items: [
-      { to: "/products", label: OFFERINGS_LABEL, icon: Package },
       { to: "/role-categories", label: "Role Categories", icon: Target },
-      { to: "/documents", label: "Documents", icon: FileText },
       {
         to: "/users",
         label: "User Management",

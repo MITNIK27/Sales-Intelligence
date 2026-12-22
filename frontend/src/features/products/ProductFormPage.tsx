@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { BuyerProfileEditor } from "@/features/products/BuyerProfileEditor";
-import { KIND_LABEL, KIND_ORDER } from "@/lib/offerings";
+import { KIND_LABEL, KIND_ORDER, offeringsLink } from "@/lib/offerings";
 
 export function ProductFormPage() {
   const { productId } = useParams<{ productId: string }>();
@@ -86,7 +86,7 @@ export function ProductFormPage() {
         };
         await apiPost("/products", body);
       }
-      navigate("/products");
+      navigate(offeringsLink("website"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to save offering");
     } finally {
@@ -96,7 +96,7 @@ export function ProductFormPage() {
 
   const backLink = (
     <Link
-      to="/products"
+      to={offeringsLink("website")}
       className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
     >
       <ArrowLeft className="size-4" /> Back to offerings

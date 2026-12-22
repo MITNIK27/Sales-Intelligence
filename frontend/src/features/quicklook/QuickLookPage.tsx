@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   Check,
   ChevronDown,
@@ -32,6 +32,7 @@ import {
   NO_EXTRAS,
   allCriteria,
   hasExtras,
+  quickCheckHandoff,
   type Extras,
 } from "@/features/quicklook/extras";
 import { SnapshotCard } from "@/features/quicklook/SnapshotCard";
@@ -110,6 +111,20 @@ export function QuickLookPage() {
   // Bumped after each answer, so the history list below picks up the new check.
   const [historyVersion, setHistoryVersion] = useState(0);
   const [openingEarlier, setOpeningEarlier] = useState(false);
+
+  // An area handed over from the search on Our Offerings (router state), for example "Salesforce
+  // for insurers". It fills Advanced, which opens so the person sees it; the company is still
+  // theirs to type. Consumed once, so a refresh does not bring it back.
+  const routerLocation = useLocation();
+  const handoff = quickCheckHandoff(routerLocation.state);
+  const [handoffFocus] = useState(handoff?.focus ?? null);
+  useEffect(() => {
+    if (!handoff) return;
+    navigate(".", { replace: true, state: null });
+    setExtras((current) => ({ ...current, focus: handoff.focus }));
+    if (handoff.company) setCompany(handoff.company);
+    // Runs once on mount: it only consumes what the other page handed over.
+  }, []);
 
   useEffect(() => {
     if (!looking) return;
@@ -323,7 +338,10 @@ export function QuickLookPage() {
         </CardContent>
       </Card>
 
-      <details className="group mt-4 rounded-xl border border-foreground/25 bg-background shadow-sm">
+      <details
+        open={handoffFocus ? true : undefined}
+        className="group mt-4 rounded-xl border border-foreground/25 bg-background shadow-sm"
+      >
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 font-semibold focus-visible:ring-3 focus-visible:ring-ring/50">
           <span className="flex items-center gap-2">
             <SlidersHorizontal className="size-4" aria-hidden="true" />

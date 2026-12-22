@@ -11,6 +11,16 @@ export function plural(count: number, one: string, many = `${one}s`): string {
   return count === 1 ? one : many;
 }
 
+// "1st", "2nd", "3rd", "4th", "11th", "22nd".
+export function ordinal(n: number): string {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  const suffix = teen
+    ? "th"
+    : (({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ??
+      "th");
+  return `${n}${suffix}`;
+}
+
 // "just now", "5 min ago", "19 h ago", "3 days ago". `now` is injectable so it can be tested.
 export function timeAgo(iso: string, now: number = Date.now()): string {
   const seconds = Math.max(

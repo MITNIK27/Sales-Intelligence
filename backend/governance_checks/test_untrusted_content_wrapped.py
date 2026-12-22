@@ -20,6 +20,7 @@ COVERED = {
     "modules/draft/chain_prompts.py",
     "modules/draft/draft_generator.py",
     "modules/draft/refine.py",
+    "modules/knowledge_search/prompts.py",
     "modules/offerings/extractor.py",
     "modules/offerings/profile.py",
     "modules/offerings/triage.py",

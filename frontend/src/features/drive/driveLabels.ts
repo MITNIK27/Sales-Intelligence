@@ -1,14 +1,14 @@
 import type {
   BusinessUnit,
   LibraryDocument,
-  DriveAccess,
   DriveAccessMode,
+  DriveFileInfo,
   DriveFileState,
   DriveLinkKind,
   DriveSourceInfo,
   DriveSyncResult,
 } from "@/api/types";
-import { plural, timeAgo } from "@/lib/format";
+import { ordinal, plural, timeAgo } from "@/lib/format";
 
 export const BUSINESS_UNITS: BusinessUnit[] = [
   "storage",
@@ -36,33 +36,18 @@ export const KIND_LABEL: Record<DriveLinkKind, string> = {
   unsupported: "Not a Drive link",
 };
 
-export const ACCESS_LABEL: Record<DriveAccess, string> = {
-  pending: "Not checked yet",
-  ok: "Read",
-  not_shared: "Not shared yet",
-  unsupported: "Not read",
-  error: "Could not be read",
-};
-
-// Plain classes only: no gradients, tokens from the theme.
-export const ACCESS_CLASS: Record<DriveAccess, string> = {
-  pending: "bg-muted text-muted-foreground",
-  ok: "bg-accent text-primary-text",
-  not_shared: "bg-destructive/10 text-destructive",
-  unsupported: "bg-muted text-muted-foreground",
-  error: "bg-destructive/10 text-destructive",
-};
-
 export const FILE_STATE_LABEL: Record<DriveFileState, string> = {
   synced: "In the library",
   skipped: "Not read",
   failed: "Failed",
   removed: "Gone from Drive",
   excluded: "Taken out",
+  waiting: "Found, not read yet",
 };
 
 const FILE_STATE_ORDER: DriveFileState[] = [
   "synced",
+  "waiting",
   "failed",
   "skipped",
   "removed",
@@ -106,6 +91,7 @@ export function resultSummary(result: DriveSyncResult): string {
   if (result.failed) parts.push(`${result.failed} failed`);
   if (result.skipped) parts.push(`${result.skipped} not read`);
   if (result.removed) parts.push(`${result.removed} gone from Drive`);
+  if (result.waiting) parts.push(`${result.waiting} found, not read yet`);
   if (result.not_shared) parts.push(`${result.not_shared} not shared`);
   if (result.links_found)
     parts.push(
@@ -172,4 +158,230 @@ export function sourceName(
   if (!parts) return source.url;
   const path = parts[2].length > 40 ? `${parts[2].slice(0, 40)}…` : parts[2];
   return `${parts[1]}${path}`;
+}
+
+// --- Phase 13: one clear state per link and per file -------------------------------------------
+
+// How a state looks. Plain theme colours only: no gradients.
+export type Tone = "muted" | "active" | "ok" | "warn" | "bad";
+
+export const TONE_CLASS: Record<Tone, string> = {
+  muted: "bg-muted text-muted-foreground",
+  active: "bg-accent text-primary-text",
+  ok: "bg-chip-success-bg text-chip-success-fg",
+  warn: "bg-chip-warning-bg text-chip-warning-fg",
+  bad: "bg-destructive/10 text-destructive",
+};
+
+export type Shown = { label: string; tone: Tone; detail: string | null };
+
+export { ordinal };
+
+// The one state a link is in, most pressing first: being checked, paused, never opened, not
+// shared, documents still being read, files found but not read, ready, nothing readable.
+// `checkingId` is the link the running check is on, if any.
+export function linkState(
+  source: Pick<
+    DriveSourceInfo,
+    | "id"
+    | "kind"
+    | "enabled"
+    | "access_state"
+    | "last_checked_at"
+    | "files"
+    | "reading"
+  >,
+  checkingId: string | null = null,
+): Shown {
+  const files = source.files;
+  const reading = source.reading ?? {};
+  if (checkingId === source.id)
+    return { label: "Checking now", tone: "active", detail: null };
+  if (!source.enabled)
+    return {
+      label: "Paused",
+      tone: "muted",
+      detail: "Not read until resumed.",
+    };
+  if (source.kind === "unsupported" || source.access_state === "unsupported")
+    return { label: "Not a Drive link", tone: "muted", detail: null };
+  if (source.access_state === "pending" || !source.last_checked_at)
+    return {
+      label: "Never checked",
+      tone: "muted",
+      detail: "Press Check to read it for the first time.",
+    };
+  if (source.access_state === "not_shared")
+    return { label: "Not shared", tone: "bad", detail: null };
+  if (source.access_state === "error")
+    return { label: "Could not be opened", tone: "bad", detail: null };
+  const now = reading.processing ?? 0;
+  const queued = reading.queued ?? 0;
+  if (now + queued > 0) {
+    const parts = [];
+    if (now) parts.push(`${now} being read now`);
+    if (queued)
+      parts.push(`${queued} waiting ${plural(queued, "its", "their")} turn`);
+    return { label: "Being read", tone: "active", detail: parts.join(" · ") };
+  }
+  const waiting = files.waiting ?? 0;
+  if (waiting > 0)
+    return {
+      label: "Found, not read yet",
+      tone: "warn",
+      detail: `${waiting} ${plural(waiting, "file")} found but not read yet. Check again to read ${plural(waiting, "it", "them")}.`,
+    };
+  const ready = files.synced ?? 0;
+  if (ready > 0)
+    return {
+      label: "Ready",
+      tone: "ok",
+      detail: `${ready} in the library, searchable`,
+    };
+  const unreadable = (files.skipped ?? 0) + (files.failed ?? 0);
+  if (unreadable > 0)
+    return {
+      label: "Nothing readable",
+      tone: "warn",
+      detail: `${unreadable} ${plural(unreadable, "file")} not read. Open it to see why.`,
+    };
+  return { label: "Nothing found", tone: "muted", detail: null };
+}
+
+export type SourceGroup = {
+  source: DriveSourceInfo;
+  // Every link found inside it (and inside those), in order: shown folded under it.
+  found: DriveSourceInfo[];
+};
+
+// People's own links, each with the links found inside its sheets folded under it.
+export function groupSources(sources: DriveSourceInfo[]): SourceGroup[] {
+  const ids = new Set(sources.map((s) => s.id));
+  const groups: SourceGroup[] = [];
+  let current: SourceGroup | null = null;
+  for (const source of orderSources(sources)) {
+    const top = source.found_via_id === null || !ids.has(source.found_via_id);
+    if (top || current === null) {
+      current = { source, found: [] };
+      groups.push(current);
+    } else {
+      current.found.push(source);
+    }
+  }
+  return groups;
+}
+
+// "19 links found · 11 ready · 8 not shared" for the folded line under a sheet.
+export function foundSummary(
+  found: DriveSourceInfo[],
+  checkingId: string | null = null,
+): string {
+  const counts = new Map<string, number>();
+  for (const source of found) {
+    const { label } = linkState(source, checkingId);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return [
+    `${found.length} ${plural(found.length, "link")} found`,
+    ...[...counts].map(([label, n]) => `${n} ${label.toLowerCase()}`),
+  ].join(" · ");
+}
+
+// One line for every unshared link in a group, instead of the same paragraph under each.
+export function sharingNote(
+  found: DriveSourceInfo[],
+  reader: { access: DriveAccessMode; email: string | null },
+): string | null {
+  const unshared = found.filter(
+    (s) => s.enabled && s.access_state === "not_shared",
+  ).length;
+  if (unshared === 0) return null;
+  const these =
+    unshared === 1
+      ? "1 link is not shared"
+      : `${unshared} links are not shared`;
+  if (reader.access === "user")
+    return reader.email
+      ? `${these} with ${reader.email}. Ask the owners to share them with you (Viewer), or ask someone who can open them to press Check.`
+      : `${these} with the person who last checked. Ask the owners to share them (Viewer), then check again.`;
+  return reader.email
+    ? `${these} with ${reader.email}. Ask the owners to share them with it (Viewer), then check again.`
+    : `${these} with the Sales Intelligence account. Ask the owners to share them, then check again.`;
+}
+
+// Where one file is: for a file in the library, how its reading is going; otherwise what the
+// check did with it.
+export function fileStatus(
+  file: Pick<DriveFileInfo, "state" | "document_status" | "queue_position">,
+): Shown {
+  if (file.state === "synced") {
+    if (file.document_status === "queued")
+      return {
+        label: file.queue_position
+          ? `Waiting to be read, ${ordinal(file.queue_position)} in line`
+          : "Waiting to be read",
+        tone: "active",
+        detail: null,
+      };
+    if (file.document_status === "processing")
+      return { label: "Being read now", tone: "active", detail: null };
+    if (file.document_status === "failed")
+      return {
+        label: "Could not be read",
+        tone: "bad",
+        detail: "Open it in the library to see why.",
+      };
+    return { label: "Ready", tone: "ok", detail: null };
+  }
+  const tone: Record<Exclude<DriveFileState, "synced">, Tone> = {
+    waiting: "warn",
+    failed: "bad",
+    skipped: "muted",
+    removed: "muted",
+    excluded: "muted",
+  };
+  return {
+    label: FILE_STATE_LABEL[file.state],
+    tone: tone[file.state],
+    detail: null,
+  };
+}
+
+export type FileFolder = {
+  // The subfolder below the link ("BFSI / 2026"), or null for the files at the top.
+  path: string | null;
+  files: DriveFileInfo[];
+};
+
+// A link's files by the subfolder they sit in, top-level files first, then folders by path.
+export function fileFolders(files: DriveFileInfo[]): FileFolder[] {
+  const byPath = new Map<string | null, DriveFileInfo[]>();
+  for (const file of files) {
+    const path = file.folder_path ?? null;
+    byPath.set(path, [...(byPath.get(path) ?? []), file]);
+  }
+  return [...byPath]
+    .map(([path, list]) => ({
+      path,
+      files: [...list].sort((a, b) => a.name.localeCompare(b.name)),
+    }))
+    .sort((a, b) =>
+      a.path === null ? -1 : b.path === null ? 1 : a.path.localeCompare(b.path),
+    );
+}
+
+// "12 files · 9 ready · 2 waiting · 1 failed" for a folder of files.
+export function filesLine(files: DriveFileInfo[]): string {
+  const counts = new Map<string, number>();
+  for (const file of files) {
+    const { label } = fileStatus(file);
+    const key = label.startsWith("Waiting to be read")
+      ? "waiting to be read"
+      : label.toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [
+    `${files.length} ${plural(files.length, "file")}`,
+    ...[...counts].map(([label, n]) => `${n} ${label}`),
+  ].join(" · ");
 }

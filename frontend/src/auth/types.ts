@@ -54,6 +54,7 @@ export const ACTIONS = {
   bulkDismiss: "bulk.dismiss",
   systemView: "system.view",
   writingDefaultsManage: "writing_defaults.manage",
+  knowledgeSearch: "knowledge.search",
 } as const;
 
 export const ROLE_LABEL: Record<UserRole, string> = {

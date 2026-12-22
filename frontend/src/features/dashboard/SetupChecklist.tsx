@@ -1,6 +1,8 @@
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 
+import { offeringsLink } from "@/lib/offerings";
+
 type Setup = {
   products: number;
   active_role_categories: number;
@@ -13,7 +15,7 @@ export function SetupChecklist({ setup }: { setup: Setup | null }) {
     {
       done: setup.products > 0,
       label: "Add your services and products",
-      to: "/products",
+      to: offeringsLink("website"),
     },
     {
       done: setup.active_role_categories > 0,

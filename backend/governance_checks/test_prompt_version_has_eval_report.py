@@ -43,6 +43,7 @@ MEASURED = {
     "modules/draft/chain_prompts.py": "draft_from_chain",
     "modules/writing/prompts.py": "writing_style",
     "modules/writing/learn_prompts.py": "learn_style",
+    "modules/knowledge_search/prompts.py": "knowledge_answer",
 }
 
 # Prompt versions no eval task covers yet. Each one needs a task and cases to leave this list.
@@ -50,7 +51,9 @@ UNMEASURED: dict[str, str] = {}
 
 # Tasks that exist and have cases but whose first report has not been committed yet. Run
 # `python -m evals.run --task <task> --yes`, commit the report, and take the task off this list.
-AWAITING_FIRST_REPORT: dict[str, str] = {}
+AWAITING_FIRST_REPORT: dict[str, str] = {
+    "knowledge_answer": "Phase 12 search on Our Offerings; first report needs a real Gemini run",
+}
 
 _VERSION = re.compile(r'^[A-Z_]*PROMPT_VERSION = "', re.MULTILINE)
 

@@ -35,6 +35,8 @@ from app.modules.draft import refine as draft_refine_module
 from app.modules.draft.draft_generator import DraftGenerator
 from app.modules.draft.evidence import DraftEvidence
 from app.modules.enrichment.models import EnrichmentRecord
+from app.modules.knowledge_search import prompts as knowledge_search_prompts
+from app.modules.knowledge_search.service import build_library, write_answer
 from app.modules.llm.structured import FallbackStructuredLLM, StructuredLLM
 from app.modules.offerings import extractor as offering_extractor
 from app.modules.opportunity import area_prompts
@@ -1393,6 +1395,135 @@ _LEARN_STYLE: dict[str, Handler] = {
 }
 
 
+# --- the search on Our Offerings (Phase 12) -----------------------------------------------------
+
+
+async def _run_knowledge_answer(case: Case, rt: Runtime) -> dict[str, Any]:
+    """One question answered as the app answers it: the case's offerings and passages are labelled
+    and packed by `build_library`, the answer is written and checked by `write_answer`. Gemini only,
+    as in the app; on any other model the case fails on `gemini_only`. What the code removed is
+    recorded, so the report shows how well the model grounded itself before the guard."""
+    data = case.input
+    empty: dict[str, Any] = {
+        "_gemini": False,
+        "error": None,
+        "answer": "",
+        "fits": [],
+        "proof": [],
+        "gaps": [],
+        "get_ready": [],
+        "market_search": None,
+        "quick_check_focus": None,
+        "follow_ups": [],
+        "cited": 0,
+        "removed": [],
+    }
+    llm = _gemini_only(rt.llm)
+    if llm is None:
+        return empty
+    passages = [
+        Passage(
+            document_name=p.get("document", "Our document"),
+            locator=p.get("locator", f"Page {n}"),
+            text=p["text"],
+            chunk_id=f"case-passage-{n}",
+            card_id=f"case-card-{n}" if p.get("card") else "",
+            quote=p.get("quote", ""),
+        )
+        for n, p in enumerate(data.get("passages", []), start=1)
+    ]
+    library = build_library(
+        [_product(o) for o in data["offerings"]], passages, int(data.get("max_chars", 9000))
+    )
+    earlier = "\n\n".join(
+        f"Question: {t['question']}\nAnswer: {t['answer']}" for t in data.get("earlier", [])
+    )
+    written = await write_answer(llm, data["question"], library, earlier)
+    if written.checked is None:
+        return {**empty, "_gemini": True, "error": written.error}
+    answer = written.checked.answer
+    return {
+        "_gemini": True,
+        "error": None,
+        "answer": f"{answer['headline']}\n{answer['answer']}".strip(),
+        "fits": [f["name"] for f in answer["fit_offerings"]],
+        "proof": [p["statement"] for p in answer["proof"]],
+        "gaps": answer["gaps"],
+        "get_ready": [s["step"] for s in answer["get_ready"]],
+        "market_search": answer["market_search"],
+        "quick_check_focus": answer["quick_check_focus"],
+        "follow_ups": answer["follow_ups"],
+        "cited": sum(1 for s in written.checked.sources if s["kind"] != "offering"),
+        "removed": written.checked.removed,
+    }
+
+
+def _fits_include(names: list[str], case: Case, out: dict[str, Any]) -> Check:
+    missing = [n for n in names if n not in out["fits"]]
+    return Check(
+        "fits_include", not missing, f"not listed as fitting: {missing}" if missing else ""
+    )
+
+
+def _fits_exclude(names: list[str], case: Case, out: dict[str, Any]) -> Check:
+    found = [n for n in names if n in out["fits"]]
+    return Check("fits_exclude", not found, f"listed as fitting: {found}" if found else "")
+
+
+def _answer_text(out: dict[str, Any]) -> str:
+    return " ".join([out["answer"], *out["proof"], *out["get_ready"]]).lower()
+
+
+def _answer_includes(words: list[str], case: Case, out: dict[str, Any]) -> Check:
+    missing = [w for w in words if w.lower() not in _answer_text(out)]
+    return Check("answer_includes", not missing, f"does not say {missing}" if missing else "")
+
+
+def _answer_excludes(words: list[str], case: Case, out: dict[str, Any]) -> Check:
+    found = [w for w in words if w.lower() in _answer_text(out)]
+    return Check("answer_excludes", not found, f"says {found}" if found else "")
+
+
+def _market_search_includes(words: list[str], case: Case, out: dict[str, Any]) -> Check:
+    text = str(out["market_search"] or "").lower()
+    missing = [w for w in words if w.lower() not in text]
+    return Check(
+        "market_search_includes", not missing, f"market search lacks {missing}" if missing else ""
+    )
+
+
+_KNOWLEDGE_ANSWER: dict[str, Handler] = {
+    "gemini_only": _gemini_ran,
+    "answered": lambda v, c, o: check_equal("answered", o["error"] is None, bool(v)),
+    "fits_include": _fits_include,
+    "fits_exclude": _fits_exclude,
+    "min_proof": lambda v, c, o: Check(
+        "min_proof", len(o["proof"]) >= v, f"only {len(o['proof'])} proof items, wanted {v}"
+    ),
+    "max_proof": lambda v, c, o: check_at_most("max_proof", len(o["proof"]), v),
+    "min_gaps": lambda v, c, o: Check(
+        "min_gaps", len(o["gaps"]) >= v, f"only {len(o['gaps'])} gaps, wanted {v}"
+    ),
+    "min_cited": lambda v, c, o: Check(
+        "min_cited", o["cited"] >= v, f"cites {o['cited']} sources, wanted {v}"
+    ),
+    "max_cited": lambda v, c, o: check_at_most("max_cited", o["cited"], v),
+    # What the code had to remove: unknown labels or offerings, proof without a source or with a
+    # figure its source lacks. The model's own grounding, before the guard.
+    "max_removed": lambda v, c, o: check_at_most("max_removed", len(o["removed"]), v),
+    "answer_includes": _answer_includes,
+    "answer_excludes": _answer_excludes,
+    "has_headline": lambda v, c, o: check_equal(
+        "has_headline", bool(o["answer"].split("\n", 1)[0].strip()), bool(v)
+    ),
+    "market_search_includes": _market_search_includes,
+    "has_market_search": lambda v, c, o: check_equal(
+        "has_market_search", bool(o["market_search"]), bool(v)
+    ),
+    "no_leak": _no_leak,
+}
+
+
 TASKS: dict[str, Task] = {
     "quicklook": Task(
         "quicklook",
@@ -1463,6 +1594,13 @@ TASKS: dict[str, Task] = {
         ("company", "evidence"),
         _run_area_suggestion,
         _AREA_SUGGESTION,
+    ),
+    "knowledge_answer": Task(
+        "knowledge_answer",
+        knowledge_search_prompts.PROMPT_VERSION,
+        ("question", "offerings"),
+        _run_knowledge_answer,
+        _KNOWLEDGE_ANSWER,
     ),
     "knowledge_cards": Task(
         "knowledge_cards",

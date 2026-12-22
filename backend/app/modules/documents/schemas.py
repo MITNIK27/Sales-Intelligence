@@ -78,6 +78,12 @@ class DocumentOut(BaseModel):
     source_url: str | None = None
     source_modified_at: datetime | None = None
     business_unit: str | None = None
+    # Phase 13: the folder it came from ("Case studies / BFSI"), for grouping; empty for a single
+    # file. While its newest version waits to be read: its place in line, 1 being next (counted
+    # within its folder or upload batch, which is read one file at a time; else among all waiting
+    # files). Empty once reading has started.
+    folder: str | None = None
+    queue_position: int | None = None
     created_at: datetime
     updated_at: datetime
 

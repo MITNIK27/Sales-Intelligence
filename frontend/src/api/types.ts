@@ -1347,6 +1347,10 @@ export type LibraryDocument = {
   source_url?: string | null;
   source_modified_at?: string | null;
   business_unit?: BusinessUnit | null;
+  // The folder it came from ("Case studies / BFSI"); null for a single file.
+  folder?: string | null;
+  // While it waits to be read: its place in line, 1 being next.
+  queue_position?: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -1360,8 +1364,9 @@ export type DriveLinkKind =
   "doc" | "slides" | "sheet" | "file" | "folder" | "unsupported";
 export type DriveAccess =
   "pending" | "ok" | "not_shared" | "unsupported" | "error";
+// "waiting": a check found it (new, or changed in Drive) but stopped before reading it.
 export type DriveFileState =
-  "synced" | "skipped" | "failed" | "removed" | "excluded";
+  "synced" | "skipped" | "failed" | "removed" | "excluded" | "waiting";
 
 export type DriveSyncResult = {
   links: number;
@@ -1373,6 +1378,8 @@ export type DriveSyncResult = {
   failed: number;
   removed: number;
   links_found: number;
+  // Found (new or changed) but not read, because the check stopped first.
+  waiting?: number;
   stopped_at_limit: boolean;
   // Google stopped accepting the access part-way (a person's lasts about an hour).
   access_ran_out?: boolean;
@@ -1398,7 +1405,8 @@ export type DriveStatusInfo = {
   // Stop was pressed: the check ends after the file it is on.
   stop_requested: boolean;
   job_id: string | null;
-  progress: { done?: number; total?: number } | null;
+  // `current`: the link the check is on now.
+  progress: { done?: number; total?: number; current?: string } | null;
   last_checked_at: string | null;
   last_result: DriveSyncResult | null;
   // Whose Google access the last finished check read with.
@@ -1427,6 +1435,8 @@ export type DriveSourceInfo = {
   created_by: string | null;
   created_at: string;
   files: Partial<Record<DriveFileState, number>>;
+  // How many of its documents wait their turn to be read ("queued") or are being read now.
+  reading?: Partial<Record<"queued" | "processing", number>>;
 };
 
 export type DriveFileInfo = {
@@ -1440,6 +1450,11 @@ export type DriveFileInfo = {
   last_checked_at: string | null;
   document_id: string | null;
   web_links: string[] | null;
+  // Where it sits below the folder link ("BFSI / 2026"); null at the top.
+  folder_path?: string | null;
+  // Once in the library: how its reading is going, and its place in line while it waits.
+  document_status?: DocumentStatus | null;
+  queue_position?: number | null;
 };
 
 export type DocumentVersionInfo = {

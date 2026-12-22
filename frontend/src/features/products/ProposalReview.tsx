@@ -18,7 +18,7 @@ import {
 } from "@/features/products/proposals";
 import { pageSlice } from "@/features/products/coverage";
 import { TablePagination } from "@/components/TablePagination";
-import { KIND_LABEL } from "@/lib/offerings";
+import { KIND_LABEL, documentLink } from "@/lib/offerings";
 import { cn } from "@/lib/utils";
 
 const CHANGE_STYLE: Record<OfferingProposalChange, string> = {
@@ -258,7 +258,7 @@ function ProposalRow({
                 <>
                   {" · "}
                   <Link
-                    to={`/documents?document=${encodeURIComponent(proposal.document_id)}`}
+                    to={documentLink(proposal.document_id)}
                     className="underline hover:text-primary-text"
                   >
                     open the document

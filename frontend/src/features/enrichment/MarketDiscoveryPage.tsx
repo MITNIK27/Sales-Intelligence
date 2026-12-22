@@ -665,7 +665,7 @@ export function MarketDiscoveryPage() {
               <p className="text-xs text-muted-foreground">
                 {selectedProductIds.length === 0
                   ? products && products.length === 0
-                    ? "No offerings added yet. Add them under Offerings to get fit checks and drafts."
+                    ? "No offerings added yet. Add them under Our Offerings to get fit checks and drafts."
                     : "Nothing chosen yet. You can still write a draft for any company later."
                   : selectedProductIds.length === 1
                     ? "We check how well it fits each company and write drafts around it."

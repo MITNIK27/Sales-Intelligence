@@ -116,6 +116,10 @@ class Document(Base, TimestampMixin, UpdatedAtMixin):
     source_url: Mapped[str | None] = mapped_column(String(1000))
     source_modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     business_unit: Mapped[str | None] = mapped_column(String(12))
+    # Phase 13: the folder it came from ("Case studies / BFSI": a Drive folder link and the
+    # subfolders below it, or a folder chosen from a computer), so the library can group it.
+    # Empty for a single file.
+    folder: Mapped[str | None] = mapped_column(String(500))
 
     versions: Mapped[list["DocumentVersion"]] = relationship(
         back_populates="document",
@@ -157,6 +161,9 @@ class DocumentVersion(Base, TimestampMixin):
     content_hash: Mapped[str] = mapped_column(String(64))
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     status: Mapped[str] = mapped_column(String(12), default=STATUS_QUEUED)
+    # Phase 13: the import this version came with ("drive:<link id>" or "upload:<id>"). The worker
+    # never reads two versions of the same batch at once, so a folder is read one file at a time.
+    batch_key: Mapped[str | None] = mapped_column(String(64))
     error: Mapped[str | None] = mapped_column(String(500))
     page_count: Mapped[int | None] = mapped_column(Integer)
     chunk_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

@@ -48,8 +48,11 @@ class DriveSourceOut(BaseModel):
     # Who added it (a rep may check only their own links).
     created_by: uuid.UUID | None
     created_at: datetime
-    # How many of its files are in each state: synced, skipped, failed, removed, excluded.
+    # How many of its files are in each state: synced, skipped, failed, removed, excluded, waiting.
     files: dict[str, int] = Field(default_factory=dict)
+    # Phase 13: how many of its documents are still being read: "queued" (waiting their turn) and
+    # "processing" (being read now).
+    reading: dict[str, int] = Field(default_factory=dict)
 
 
 class DriveSourceIn(BaseModel):
@@ -75,6 +78,12 @@ class DriveFileOut(BaseModel):
     last_checked_at: datetime | None
     document_id: uuid.UUID | None
     web_links: list[str] | None
+    # Phase 13: the subfolder it sits in below the link ("BFSI / 2026"), and, once it is in the
+    # library, how its document's reading is going: queued (with its place in line), processing,
+    # ready or failed.
+    folder_path: str | None = None
+    document_status: str | None = None
+    queue_position: int | None = None
 
 
 class ConnectRequest(BaseModel):

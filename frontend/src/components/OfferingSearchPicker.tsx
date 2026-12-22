@@ -158,7 +158,7 @@ export function OfferingSearchPicker({
                 <p className="px-3 pb-3 pt-1 text-sm text-muted-foreground">
                   No offering of ours matches &ldquo;{query.trim()}&rdquo;.
                   Drafts are written around our offerings, so add it under
-                  Offerings first.
+                  Our Offerings first.
                 </p>
               )}
             </>

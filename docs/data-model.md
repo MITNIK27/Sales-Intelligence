@@ -469,6 +469,26 @@ snapshots by `scripts/reset_test_data.py`; removed with its snapshot (cascade).
   (JSON list of the questions asked), `call`, `summary` and `sources` (JSON, the answer as given),
   `cached` (a saved answer was shown), `refreshed`, `model_used`, `prompt_version`, `created_at`
 
+### KnowledgeThread (table `knowledge_threads`)
+One conversation on the search at the top of Our Offerings (Phase 12, ADR 0023): a first question and
+its follow-ups. Each person sees only their own (`GET /knowledge-search/history`). Wiped by
+`scripts/reset_test_data.py`.
+
+- `id`, `organization_id` (FK), `user_id` (FK users, set null), `title` (the first question, cut
+  short), `business_units` (JSON list; empty means all), `created_at`, `updated_at`
+
+### KnowledgeTurn (table `knowledge_turns`)
+One question in a conversation and the answer it got, as it was given. `answer` is the checked
+answer: the written answer with K/O labels, offerings that fit, proof, gaps, steps to get ready, the
+suggested Market Discovery request and Quick Check focus, and follow-up questions. `sources` holds a
+copy of every source it cited: document name, place, quoted text, ids. When no answer could be
+written, it holds the passages that matched. `status` is ok or failed (CHECK), with `error` saying why.
+Removed with its conversation (cascade).
+
+- `id`, `thread_id` (FK knowledge_threads, cascade), `position` (unique per thread), `question`,
+  `status`, `answer` (JSON), `sources` (JSON list), `error`, `model_used`, `prompt_version`,
+  `created_at`
+
 ### ActivityLog (table `activity_log`)
 One short row per change to something people maintain by hand (role categories first): who, what
 (`action`: created, updated, deleted, restored), a one-line plain `summary`, and `before` and `after`
@@ -567,6 +587,7 @@ Organization 1──* CreditTransaction
 Organization 1──* Job
 Organization 1──* CompanySnapshot    (one per domain; not a Company until saved)
 CompanySnapshot 1──* QuickCheckEntry (each check, with the answer then; per person)
+User 1──* KnowledgeThread 1──* KnowledgeTurn (searches on Our Offerings; per person)
 ReviewDecision *──1 Company/Contact  (by id only, no foreign key; append-only log)
 ApiUsage       *──1 Job/Run/Company  (by id only, no foreign key; append-only log)
 ```
@@ -602,6 +623,13 @@ read is held for 24 hours so it can be run again); what remains is the text the 
 - Phase 11 (migration `e2b7d4a9c351`): `documents.source` (`upload` | `drive`, CHECK; old rows are
   uploads), and for a Drive document `source_url`, `source_modified_at` (when Drive says it last
   changed) and `business_unit` (`storage` | `servicenow` | `salesforce` | `bfsi` | `aile`, CHECK).
+- Phase 13 (migration `c3e9a5d7f182`, expand only): `documents.folder`, the folder a document came
+  from as people read it ("Proposals / BFSI / 2026": a Drive folder link's title and the subfolders
+  below it, or a folder chosen from a computer; null for a single file), so the library can group
+  it. `document_versions.batch_key`, the import the version came with (`drive:<link id>` for
+  everything reached from one person's link, `upload:<id>` for one press of Read; null for a file
+  sent on its own). Every job about the version carries it in its payload, and the worker never
+  runs two jobs that share it, so a folder is read one file at a time.
 
 ### Google Drive links (Phase 11, ADR 0021)
 
@@ -612,7 +640,9 @@ read is held for 24 hours so it can be run again); what remains is the text the 
   `not_shared` | `unsupported` | `error`, CHECK; Google answers the same for a file not shared and a
   wrong link, so both are `not_shared`), `last_checked_at`, `last_status`, `created_by`.
 - `drive_files`: one file a link led to (unique per link and Drive id). `state` (`synced` | `skipped`
-  | `failed` | `removed` | `excluded`, CHECK) with a `reason` written for people, `modified_time`,
+  | `failed` | `removed` | `excluded` | `waiting`, CHECK; `waiting` from Phase 13: a check found it
+  new or changed but stopped before reading it) with a `reason` written for people, `folder_path`
+  (Phase 13: the subfolder below the link, "BFSI / 2026"; null at the top), `modified_time`,
   `revision_key` (the revision, or the modified time for Google's own files: what is compared to
   decide whether to read it again), `document_id` (FK, set null on delete), `web_links` (addresses in
   a sheet that are not Drive links, kept as not read) and `extra`. Nothing here is written by a model.

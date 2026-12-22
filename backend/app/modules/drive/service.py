@@ -15,12 +15,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, distinct, func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.modules.documents.models import SOURCE_DRIVE, Document
+from app.modules.documents.models import (
+    SOURCE_DRIVE,
+    STATUS_PROCESSING,
+    STATUS_QUEUED,
+    Document,
+    DocumentVersion,
+)
 from app.modules.documents.service import delete_document, is_lock_timeout
 from app.modules.drive import connection
 from app.modules.drive.client import (
@@ -34,6 +40,7 @@ from app.modules.drive.models import (
     ACCESS_PENDING,
     ACCESS_UNSUPPORTED,
     FILE_EXCLUDED,
+    FILE_REMOVED,
     FILE_SKIPPED,
     DriveFile,
     DriveSource,
@@ -205,12 +212,18 @@ async def update_source(
     business_unit: str | None = None,
     enabled: bool | None = None,
 ) -> DriveSource:
+    """A new business unit carries down to the links found inside this one (and inside those) and
+    to every document read from them: found links are shown under their sheet and take its area."""
     source = await get_source(session, organization_id, source_id)
     if business_unit is not None:
-        source.business_unit = _check_unit(business_unit)
-        documents = await _documents_of(session, source.id)
-        for document in documents:
-            document.business_unit = source.business_unit
+        unit = _check_unit(business_unit)
+        for linked_id in await _source_tree(session, source):
+            linked = await session.get(DriveSource, linked_id)
+            if linked is None:
+                continue
+            linked.business_unit = unit
+            for document in await _documents_of(session, linked.id):
+                document.business_unit = unit
     if enabled is not None:
         source.enabled = enabled
     with _unless_busy():
@@ -312,6 +325,27 @@ async def list_sources(
     return [(source, counts.get(source.id, {})) for source in sources]
 
 
+async def reading_counts(
+    session: AsyncSession, organization_id: uuid.UUID
+) -> dict[uuid.UUID, dict[str, int]]:
+    """Per link: how many of its documents have a version waiting to be read ("queued") or being
+    read now ("processing")."""
+    rows = await session.execute(
+        select(DriveFile.source_id, DocumentVersion.status, func.count(distinct(DriveFile.id)))
+        .join(DocumentVersion, DocumentVersion.document_id == DriveFile.document_id)
+        .where(
+            DriveFile.organization_id == organization_id,
+            DriveFile.state.not_in((FILE_REMOVED, FILE_EXCLUDED)),
+            DocumentVersion.status.in_((STATUS_QUEUED, STATUS_PROCESSING)),
+        )
+        .group_by(DriveFile.source_id, DocumentVersion.status)
+    )
+    out: dict[uuid.UUID, dict[str, int]] = {}
+    for source_id, status, number in rows:
+        out.setdefault(source_id, {})[status] = int(number)
+    return out
+
+
 async def list_files(
     session: AsyncSession, organization_id: uuid.UUID, source_id: uuid.UUID
 ) -> list[DriveFile]:
@@ -321,7 +355,7 @@ async def list_files(
             await session.execute(
                 select(DriveFile)
                 .where(DriveFile.source_id == source_id)
-                .order_by(DriveFile.state, DriveFile.name)
+                .order_by(DriveFile.folder_path.nulls_first(), DriveFile.name)
             )
         ).scalars()
     )

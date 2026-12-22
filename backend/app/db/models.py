@@ -14,6 +14,7 @@ from app.modules.drive import models as drive_models  # noqa: F401
 from app.modules.enrichment import models as enrichment_models  # noqa: F401
 from app.modules.ingestion import models as ingestion_models  # noqa: F401
 from app.modules.jobs import models as jobs_models  # noqa: F401
+from app.modules.knowledge_search import models as knowledge_search_models  # noqa: F401
 from app.modules.offerings import models as offerings_models  # noqa: F401
 from app.modules.opportunity import models as opportunity_models  # noqa: F401
 from app.modules.outreach import models as outreach_models  # noqa: F401

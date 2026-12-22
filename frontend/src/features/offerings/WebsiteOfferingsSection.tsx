@@ -12,7 +12,6 @@ import type {
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { InfoTip } from "@/components/InfoTip";
-import { PageHeader } from "@/components/PageHeader";
 import { SkeletonLines } from "@/components/Skeleton";
 import { TablePagination } from "@/components/TablePagination";
 import { Badge } from "@/components/ui/badge";
@@ -40,14 +39,14 @@ import {
   KIND_LABEL,
   KIND_LABEL_PLURAL,
   KIND_ORDER,
-  OFFERINGS_LABEL,
-  OFFERINGS_TAGLINE,
   countByKind,
   kindOf,
 } from "@/lib/offerings";
 import { cn } from "@/lib/utils";
 
-export function ProductsListPage() {
+// The services and products read from the InfoBeans website (a person approves each change), and
+// the ones added by hand.
+export function WebsiteOfferingsSection() {
   const [data, setData] = useState<ProductList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -112,53 +111,46 @@ export function ProductsListPage() {
     }
   }
 
-  const addAction = (
-    <Button asChild>
-      <Link to="/products/new">Add offering</Link>
-    </Button>
-  );
   const running = sync.status?.running ?? false;
-  const checkAction = (
-    <div className="flex items-center gap-3">
-      <div
-        className="text-right text-sm text-muted-foreground"
-        aria-live="polite"
-      >
-        {sync.error ? (
-          <span className="text-destructive">{sync.error}</span>
-        ) : sync.status ? (
-          running ? (
-            progressLabel(sync.status)
-          ) : sync.status.last_error ? (
-            failureLabel(sync.status.last_error)
-          ) : (
-            lastCheckedLabel(sync.status)
-          )
-        ) : null}
+  const toolbar = (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm text-muted-foreground">
+        Read from the InfoBeans website. A person approves every change; ones
+        you add by hand are never changed by the check.
+      </p>
+      <div className="flex items-center gap-3">
+        <div className="text-sm text-muted-foreground" aria-live="polite">
+          {sync.error ? (
+            <span className="text-destructive">{sync.error}</span>
+          ) : sync.status ? (
+            running ? (
+              progressLabel(sync.status)
+            ) : sync.status.last_error ? (
+              failureLabel(sync.status.last_error)
+            ) : (
+              lastCheckedLabel(sync.status)
+            )
+          ) : null}
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={running || sync.status === null}
+          onClick={sync.start}
+        >
+          {running ? "Checking…" : "Check for updates"}
+        </Button>
+        <Button asChild>
+          <Link to="/products/new">Add offering</Link>
+        </Button>
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        disabled={running || sync.status === null}
-        onClick={sync.start}
-      >
-        {running ? "Checking…" : "Check for updates"}
-      </Button>
-      {addAction}
     </div>
-  );
-  const header = (
-    <PageHeader
-      title={OFFERINGS_LABEL}
-      description={OFFERINGS_TAGLINE}
-      action={checkAction}
-    />
   );
 
   if (error) {
     return (
       <div>
-        {header}
+        {toolbar}
         <Card>
           <ErrorState message={error} onRetry={loadProducts} />
         </Card>
@@ -169,7 +161,7 @@ export function ProductsListPage() {
   if (!data) {
     return (
       <div>
-        {header}
+        {toolbar}
         <Card className="p-6">
           <SkeletonLines lines={6} />
         </Card>
@@ -193,7 +185,7 @@ export function ProductsListPage() {
 
   return (
     <div>
-      {header}
+      {toolbar}
 
       {proposals && proposals.items.length > 0 && (
         <ProposalReview

@@ -127,10 +127,38 @@ def _any_word_query(question: str):  # type: ignore[no-untyped-def]
 
 
 async def _document_scope(
-    session: AsyncSession, organization_id: uuid.UUID, product_ids: list[uuid.UUID]
+    session: AsyncSession,
+    organization_id: uuid.UUID,
+    product_ids: list[uuid.UUID],
+    business_units: list[str] | None = None,
 ) -> tuple[set[uuid.UUID] | None, set[uuid.UUID]]:
     """(documents that may be searched, documents tied to a named offering). No named offering
-    means everything may be searched and nothing is boosted."""
+    means everything may be searched and nothing is boosted.
+
+    With `business_units` (Phase 12), only documents labelled with one of those units, or with no
+    unit at all (general material, such as most uploads), may be searched."""
+    allowed, tied = await _offering_scope(session, organization_id, product_ids)
+    if not business_units:
+        return allowed, tied
+    in_units = set(
+        (
+            await session.execute(
+                select(Document.id).where(
+                    Document.organization_id == organization_id,
+                    Document.business_unit.in_(business_units) | Document.business_unit.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    allowed = in_units if allowed is None else allowed & in_units
+    return allowed, tied & allowed
+
+
+async def _offering_scope(
+    session: AsyncSession, organization_id: uuid.UUID, product_ids: list[uuid.UUID]
+) -> tuple[set[uuid.UUID] | None, set[uuid.UUID]]:
     if not product_ids:
         return None, set()
     tied = set(
@@ -168,15 +196,24 @@ async def search(
     limit: int = 8,
     store: VectorStore | None = None,
     query: QueryVector | None = None,
+    business_units: list[str] | None = None,
 ) -> SearchOutcome:
     """`query`, when given, is the question already embedded (shared with `search_cards`)."""
     settings = get_settings()
     question = _clean(question)
     limit = max(1, min(limit, settings.documents_search_max_results))
     candidates = settings.documents_search_candidates
-    allowed, tied = await _document_scope(session, organization_id, product_ids or [])
+    allowed, tied = await _document_scope(
+        session, organization_id, product_ids or [], business_units
+    )
     if allowed is not None and not allowed:
-        return SearchOutcome([], "words_only", "No document is about those offerings yet.")
+        return SearchOutcome(
+            [],
+            "words_only",
+            "No document is in those areas yet."
+            if business_units
+            else "No document is about those offerings yet.",
+        )
 
     # passages and how many have a vector, for honesty about what meaning search can see
     base = (
@@ -317,6 +354,7 @@ async def search_cards(
     store: VectorStore | None = None,
     query: QueryVector | None = None,
     kinds: tuple[str, ...] | None = None,
+    business_units: list[str] | None = None,
 ) -> list[CardHit]:
     """The knowledge cards that best answer the question, by meaning and by words, merged like
     passages. A card about one of the named offerings (or from a document tied to one) gets the
@@ -327,7 +365,9 @@ async def search_cards(
     if limit <= 0:
         return []
     candidates = settings.documents_search_candidates
-    allowed, tied = await _document_scope(session, organization_id, product_ids or [])
+    allowed, tied = await _document_scope(
+        session, organization_id, product_ids or [], business_units
+    )
     if allowed is not None and not allowed:
         return []
 

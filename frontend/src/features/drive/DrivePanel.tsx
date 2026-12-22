@@ -2,6 +2,8 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  FileText,
+  Folder,
   HardDrive,
   Loader2,
   Pause,
@@ -47,17 +49,23 @@ import {
   updateDriveSource,
 } from "@/features/drive/api";
 import {
-  ACCESS_CLASS,
-  ACCESS_LABEL,
   BUSINESS_UNITS,
   BUSINESS_UNIT_LABEL,
-  FILE_STATE_LABEL,
   KIND_LABEL,
+  TONE_CLASS,
+  fileFolders,
+  fileStatus,
+  filesLine,
   filesSummary,
+  foundSummary,
+  groupSources,
+  linkState,
   nextStep,
-  orderSources,
   resultSummary,
+  sharingNote,
   sourceName,
+  type Shown,
+  type SourceGroup,
 } from "@/features/drive/driveLabels";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -128,7 +136,9 @@ export function DrivePanel({ onChanged }: { onChanged: () => void }) {
   }
 
   const labels = status?.business_units ?? BUSINESS_UNIT_LABEL;
-  const ordered = sources ? orderSources(sources) : [];
+  const groups = sources ? groupSources(sources) : [];
+  // The link the running check is on, so its row can say so.
+  const checkingId = running ? (status?.progress?.current ?? null) : null;
   const userAccess = status?.access === "user";
   // Asked once: until this person's read-only permission is kept, Check opens Google's window.
   const needsPermission =
@@ -229,19 +239,20 @@ export function DrivePanel({ onChanged }: { onChanged: () => void }) {
 
         {sources && sources.length > 0 && (
           <ul className="divide-y divide-border border border-border">
-            {ordered.map((source) => (
-              <SourceRow
-                key={source.id}
-                source={source}
+            {groups.map((group) => (
+              <GroupRow
+                key={group.source.id}
+                group={group}
                 labels={labels}
                 reader={reader}
                 lead={lead}
-                canCheck={
+                checkingId={checkingId}
+                canCheck={(source) =>
                   Boolean(status?.ready) &&
                   !running &&
                   (lead || (myId !== null && source.created_by === myId))
                 }
-                onCheck={() => check(source.id)}
+                onCheck={(source) => check(source.id)}
                 checkedAt={status?.last_checked_at ?? null}
                 onAct={act}
                 onFilesChanged={onChanged}
@@ -360,38 +371,134 @@ function AddLink({
   );
 }
 
+function StateBadge({ shown }: { shown: Shown }) {
+  return (
+    <span
+      className={cn(
+        "shrink-0 px-2 py-0.5 text-xs font-semibold",
+        TONE_CLASS[shown.tone],
+      )}
+    >
+      {shown.label}
+    </span>
+  );
+}
+
+type RowProps = {
+  labels: Record<BusinessUnit, string>;
+  reader: { access: DriveAccessMode; email: string | null };
+  // A manager or admin: pause, change the business unit, remove, take files out.
+  lead: boolean;
+  // The link the running check is on.
+  checkingId: string | null;
+  // When the last check finished: an open file list reloads when it changes.
+  checkedAt: string | null;
+  onAct: (work: () => Promise<unknown>) => Promise<void>;
+  onFilesChanged: () => void;
+};
+
+// A person's own link, and folded under it the links found inside its sheets: one line saying how
+// many and in what state, opened to a compact list. The sharing explanation is given once for the
+// group, not under every link.
+function GroupRow({
+  group,
+  canCheck,
+  onCheck,
+  ...row
+}: RowProps & {
+  group: SourceGroup;
+  canCheck: (source: DriveSourceInfo) => boolean;
+  onCheck: (source: DriveSourceInfo) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const { source, found } = group;
+  const note = sharingNote(found, row.reader);
+  return (
+    <li>
+      <SourceRow
+        {...row}
+        source={source}
+        canCheck={canCheck(source)}
+        onCheck={() => onCheck(source)}
+      />
+      {found.length > 0 && (
+        <div className="mx-3 mb-3 ml-9 border border-border">
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            className="flex w-full items-center gap-2 bg-muted/40 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          >
+            {open ? (
+              <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+            )}
+            <span className="font-semibold">Links found in this sheet</span>
+            <span className="text-muted-foreground">
+              {foundSummary(found, row.checkingId)}
+            </span>
+          </button>
+          {open && (
+            <>
+              {note && (
+                <p className="border-t border-border px-3 py-2 text-sm text-destructive">
+                  {note}
+                </p>
+              )}
+              <ul className="divide-y divide-border border-t border-border">
+                {found.map((child) => (
+                  <SourceRow
+                    key={child.id}
+                    {...row}
+                    source={child}
+                    compact
+                    canCheck={canCheck(child)}
+                    onCheck={() => onCheck(child)}
+                  />
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
 function SourceRow({
   source,
   labels,
   reader,
   lead,
+  checkingId,
   canCheck,
   onCheck,
   checkedAt,
   onAct,
   onFilesChanged,
-}: {
+  compact = false,
+}: RowProps & {
   source: DriveSourceInfo;
-  labels: Record<BusinessUnit, string>;
-  reader: { access: DriveAccessMode; email: string | null };
-  // A manager or admin: pause, change the business unit, remove, take files out.
-  lead: boolean;
   // This person may check this link now (Drive is ready, none is running, and it is a lead or the
   // rep who added the link).
   canCheck: boolean;
   onCheck: () => void;
-  // When the last check finished: an open file list reloads when it changes.
-  checkedAt: string | null;
-  onAct: (work: () => Promise<unknown>) => Promise<void>;
-  onFilesChanged: () => void;
+  // A link found in a sheet: a smaller row, no business unit of its own (it takes the sheet's),
+  // and no sharing paragraph (the group says it once).
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const step = nextStep(source, reader);
+  const shown = linkState(source, checkingId);
+  const step = compact
+    ? source.access_state === "not_shared"
+      ? null
+      : nextStep(source, reader)
+    : nextStep(source, reader);
   const summary = filesSummary(source.files);
-  const found = source.found_via_id !== null;
 
   function remove() {
-    const what = found
+    const what = compact
       ? "this link found in a sheet"
       : "this link and the links found inside it";
     if (
@@ -403,8 +510,18 @@ function SourceRow({
     }
   }
 
+  const meta = [
+    KIND_LABEL[source.kind],
+    source.last_checked_at
+      ? `checked ${timeAgo(source.last_checked_at)}`
+      : null,
+    summary || null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <li className={cn("px-3 py-3", found && "pl-8")}>
+    <li className={cn(compact ? "px-3 py-2" : "px-3 py-3")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         {/* A paused link's details are dimmed; its controls stay at full strength. */}
         <div
@@ -417,14 +534,17 @@ function SourceRow({
             <button
               type="button"
               title={source.url}
-              className="flex min-w-0 items-center gap-1 text-left font-semibold hover:text-primary-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className={cn(
+                "flex min-w-0 items-center gap-1 text-left hover:text-primary-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                compact ? "text-sm font-medium" : "font-semibold",
+              )}
               onClick={() => setOpen((v) => !v)}
               aria-expanded={open}
             >
               {open ? (
-                <ChevronDown className="size-4" aria-hidden="true" />
+                <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
               ) : (
-                <ChevronRight className="size-4" aria-hidden="true" />
+                <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
               )}
               <span className="truncate">{sourceName(source)}</span>
             </button>
@@ -437,53 +557,38 @@ function SourceRow({
             >
               Open <ExternalLink className="size-3" aria-hidden="true" />
             </a>
-            <span
-              className={cn(
-                "shrink-0 px-2 py-0.5 text-xs font-semibold",
-                ACCESS_CLASS[source.access_state],
-              )}
-            >
-              {ACCESS_LABEL[source.access_state]}
-            </span>
-            {!source.enabled && (
-              <span className="shrink-0 border border-border px-2 py-0.5 text-xs font-semibold text-muted-foreground">
-                Paused
-              </span>
-            )}
+            <StateBadge shown={shown} />
           </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {KIND_LABEL[source.kind]}
-            {found && " · found in a sheet"}
-            {source.last_checked_at &&
-              ` · checked ${timeAgo(source.last_checked_at)}`}
-            {summary && ` · ${summary}`}
-            {!source.enabled && " · not read until resumed"}
-          </p>
-          {step && <p className="mt-1 text-sm text-destructive">{step}</p>}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {lead ? (
-            <SimpleSelect
-              value={source.business_unit}
-              onChange={(v) =>
-                void onAct(() =>
-                  updateDriveSource(source.id, {
-                    business_unit: v as BusinessUnit,
-                  }),
-                )
-              }
-              label="Business unit"
-              className="w-44"
-              options={BUSINESS_UNITS.map((u) => ({
-                value: u,
-                label: labels[u],
-              }))}
-            />
-          ) : (
-            <span className="text-sm text-muted-foreground">
-              {labels[source.business_unit]}
-            </span>
+          <p className="mt-0.5 pl-5 text-xs text-muted-foreground">{meta}</p>
+          {shown.detail && (
+            <p className="pl-5 text-xs text-foreground">{shown.detail}</p>
           )}
+          {step && <p className="mt-1 pl-5 text-sm text-destructive">{step}</p>}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {!compact &&
+            (lead ? (
+              <SimpleSelect
+                value={source.business_unit}
+                onChange={(v) =>
+                  void onAct(() =>
+                    updateDriveSource(source.id, {
+                      business_unit: v as BusinessUnit,
+                    }),
+                  )
+                }
+                label="Business unit"
+                className="w-44"
+                options={BUSINESS_UNITS.map((u) => ({
+                  value: u,
+                  label: labels[u],
+                }))}
+              />
+            ) : (
+              <span className="text-sm text-muted-foreground">
+                {labels[source.business_unit]}
+              </span>
+            ))}
           {source.kind !== "unsupported" && (canCheck || lead) && (
             <Button
               type="button"
@@ -538,6 +643,9 @@ function SourceRow({
           sourceId={source.id}
           lead={lead}
           checkedAt={checkedAt}
+          reading={
+            (source.reading?.queued ?? 0) + (source.reading?.processing ?? 0)
+          }
           onChanged={onFilesChanged}
         />
       )}
@@ -545,16 +653,24 @@ function SourceRow({
   );
 }
 
+const FILE_POLL_MS = 5000;
+
+// A link's files, by the subfolder they sit in (each folder folds, with a count line), and for
+// each file one state: waiting its turn (and its place in line), being read now, ready, found but
+// not read, not read and why, failed, gone from Drive, taken out.
 function FileList({
   sourceId,
   lead,
   checkedAt,
+  reading,
   onChanged,
 }: {
   sourceId: string;
   // Only managers and admins take a file out or let it back in.
   lead: boolean;
   checkedAt: string | null;
+  // How many of its documents are still being read: while any are, the list refreshes itself.
+  reading: number;
   onChanged: () => void;
 }) {
   const [files, setFiles] = useState<DriveFileInfo[] | null>(null);
@@ -573,6 +689,20 @@ function FileList({
   useEffect(() => {
     void load();
   }, [load, checkedAt]);
+
+  // While its files are being read, keep their places in line current.
+  const busy =
+    reading > 0 ||
+    (files ?? []).some(
+      (f) =>
+        f.state === "synced" &&
+        (f.document_status === "queued" || f.document_status === "processing"),
+    );
+  useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(() => void load(), FILE_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [busy, load]);
 
   async function toggle(file: DriveFileInfo) {
     if (
@@ -597,47 +727,105 @@ function FileList({
   if (!files) return null;
   if (files.length === 0) {
     return (
-      <p className="mt-2 text-sm text-muted-foreground">
+      <p className="mt-2 pl-5 text-sm text-muted-foreground">
         Nothing read from this link yet.
       </p>
     );
   }
-  return (
-    <ul className="mt-2 flex flex-col gap-1 border-l border-border pl-4">
-      {files.map((file) => (
-        <li
+  const folders = fileFolders(files);
+  const single = folders.length === 1 && folders[0].path === null;
+  const rows = (list: DriveFileInfo[]) => (
+    <ul className="flex flex-col divide-y divide-border">
+      {list.map((file) => (
+        <FileRow
           key={file.id}
-          className="flex flex-wrap items-baseline gap-x-2 text-sm"
-        >
-          <span className="font-medium">{file.name}</span>
-          <span className="text-xs text-muted-foreground">
-            {FILE_STATE_LABEL[file.state]}
-            {file.modified_time && ` · changed ${timeAgo(file.modified_time)}`}
-          </span>
-          {file.reason && (
-            <span className="text-xs text-muted-foreground">
-              · {file.reason}
-            </span>
-          )}
-          {file.web_links && file.web_links.length > 0 && (
-            <span className="text-xs text-muted-foreground">
-              · {file.web_links.length} web link
-              {file.web_links.length === 1 ? "" : "s"} not read
-            </span>
-          )}
-          {lead && (file.state === "synced" || file.state === "excluded") && (
-            <Button
-              type="button"
-              variant="link"
-              size="xs"
-              className="h-auto px-0"
-              onClick={() => void toggle(file)}
-            >
-              {file.state === "excluded" ? "Let it back in" : "Take out"}
-            </Button>
-          )}
-        </li>
+          file={file}
+          lead={lead}
+          onToggle={() => void toggle(file)}
+        />
       ))}
     </ul>
+  );
+  return (
+    <div className="mt-2 ml-5 flex flex-col gap-2">
+      {!single && (
+        <p className="text-xs text-muted-foreground">{filesLine(files)}</p>
+      )}
+      {single
+        ? rows(files)
+        : folders.map((folder) => (
+            <details
+              key={folder.path ?? ""}
+              open
+              className="group border border-border"
+            >
+              <summary className="flex cursor-pointer list-none items-center gap-2 bg-muted/40 px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+                <ChevronRight
+                  className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+                  aria-hidden="true"
+                />
+                <Folder
+                  className="size-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <span className="font-medium">
+                  {folder.path ?? "Top of the folder"}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {filesLine(folder.files)}
+                </span>
+              </summary>
+              <div className="px-3">{rows(folder.files)}</div>
+            </details>
+          ))}
+    </div>
+  );
+}
+
+function FileRow({
+  file,
+  lead,
+  onToggle,
+}: {
+  file: DriveFileInfo;
+  lead: boolean;
+  onToggle: () => void;
+}) {
+  const shown = fileStatus(file);
+  const notes = [
+    file.modified_time
+      ? `changed in Drive ${timeAgo(file.modified_time)}`
+      : null,
+    file.reason,
+    shown.detail,
+    file.web_links && file.web_links.length > 0
+      ? `${file.web_links.length} web ${file.web_links.length === 1 ? "link" : "links"} not read`
+      : null,
+  ].filter(Boolean);
+  return (
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-sm">
+      <FileText
+        className="size-4 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      <span className="min-w-0 font-medium">{file.name}</span>
+      <StateBadge shown={shown} />
+      {notes.length > 0 && (
+        <span className="basis-full pl-6 text-xs text-muted-foreground">
+          {notes.join(" · ")}
+        </span>
+      )}
+      {lead && (file.state === "synced" || file.state === "excluded") && (
+        <Button
+          type="button"
+          variant="link"
+          size="xs"
+          className="ml-auto h-auto px-0"
+          onClick={onToggle}
+        >
+          {file.state === "excluded" ? "Let it back in" : "Take out"}
+        </Button>
+      )}
+    </li>
   );
 }

@@ -7,18 +7,18 @@ import type {
   KnowledgeCardKind,
   LibraryDocument,
 } from "@/api/types";
-import { formatNumber, plural } from "@/lib/format";
+import { formatNumber, ordinal, plural } from "@/lib/format";
 
 export const STATUS_LABEL: Record<DocumentStatus, string> = {
-  queued: "Waiting",
-  processing: "Reading…",
+  queued: "Waiting to be read",
+  processing: "Being read now",
   ready: "Ready",
   failed: "Failed",
 };
 
 export const STATUS_CLASS: Record<DocumentStatus, string> = {
   queued: "bg-muted text-muted-foreground",
-  processing: "bg-chip-warning-bg text-chip-warning-fg",
+  processing: "bg-accent text-primary-text",
   ready: "bg-chip-success-bg text-chip-success-fg",
   failed: "bg-chip-rejected-bg text-chip-rejected-fg",
 };
@@ -50,9 +50,20 @@ export function fileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+// The status badge: a waiting file says where it is in line ("Waiting, 3rd in line"), so a folder
+// read one file at a time never looks as if every file were being read at once.
+export function statusText(
+  doc: Pick<LibraryDocument, "status" | "queue_position">,
+): string {
+  if (doc.status === "queued" && doc.queue_position)
+    return `Waiting, ${ordinal(doc.queue_position)} in line`;
+  return STATUS_LABEL[doc.status];
+}
+
 // "12 slides · 34 passages", or what is happening instead while there is nothing to count yet.
 export function contentSummary(doc: LibraryDocument): string {
-  if (isBusy(doc.status)) return "Being read";
+  if (doc.status === "queued") return "Not read yet";
+  if (doc.status === "processing") return "Being read";
   if (doc.status === "failed" && !doc.is_searchable) return "Nothing read";
   const [one, many] = UNIT[doc.media_type];
   const pages = doc.page_count ?? 0;
@@ -216,4 +227,49 @@ export function summaryWrittenBy(detail: {
       ? ` · about $${detail.summary_cost_usd.toFixed(4)}`
       : "";
   return `Written by ${detail.summary_model}${prompt}${cost}`;
+}
+
+export type LibraryGroup = {
+  // The folder the documents came from ("Proposals / BFSI"), or null for single files.
+  folder: string | null;
+  documents: LibraryDocument[];
+};
+
+// Single files first (in library order), then one group per folder, by path, each in library
+// order, so a folder of forty files is one line until it is opened.
+export function libraryGroups(docs: LibraryDocument[]): LibraryGroup[] {
+  const byFolder = new Map<string, LibraryDocument[]>();
+  const single: LibraryDocument[] = [];
+  for (const doc of docs) {
+    if (doc.folder)
+      byFolder.set(doc.folder, [...(byFolder.get(doc.folder) ?? []), doc]);
+    else single.push(doc);
+  }
+  const groups: LibraryGroup[] = [];
+  if (single.length > 0)
+    groups.push({ folder: null, documents: libraryOrder(single) });
+  for (const folder of [...byFolder.keys()].sort((a, b) =>
+    a.localeCompare(b),
+  )) {
+    groups.push({
+      folder,
+      documents: libraryOrder(byFolder.get(folder) ?? []),
+    });
+  }
+  return groups;
+}
+
+// "12 files · 9 ready · 1 being read now · 2 waiting to be read" for a folder's header.
+export function folderLine(docs: LibraryDocument[]): string {
+  const order: DocumentStatus[] = ["ready", "processing", "queued", "failed"];
+  const counts = order
+    .map(
+      (status) =>
+        [status, docs.filter((d) => d.status === status).length] as const,
+    )
+    .filter(([, n]) => n > 0)
+    .map(([status, n]) => `${n} ${STATUS_LABEL[status].toLowerCase()}`);
+  return [`${docs.length} ${plural(docs.length, "file")}`, ...counts].join(
+    " · ",
+  );
 }

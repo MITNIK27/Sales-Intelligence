@@ -28,6 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
+from app.modules.documents.batches import version_batch, with_batch
 from app.modules.documents.card_prompts import (
     CARDS_PROMPT_VERSION,
     CardOut,
@@ -761,7 +762,10 @@ async def queue_summary(
     """Queue the summary and cards for a version that has just been read (nothing while off)."""
     if cards_available(get_settings()):
         await enqueue_job(
-            session, organization_id, JOB_TYPE_SUMMARISE_DOCUMENT, {"version_id": str(version_id)}
+            session,
+            organization_id,
+            JOB_TYPE_SUMMARISE_DOCUMENT,
+            with_batch({"version_id": str(version_id)}, await version_batch(session, version_id)),
         )
 
 
@@ -796,7 +800,10 @@ async def summarise_again(
     await record_audit(session, organization_id, document, AUDIT_SUMMARISE)
     await record_event(session, version, "summarise", "Queued to be summarised again")
     job = await enqueue_job(
-        session, organization_id, JOB_TYPE_SUMMARISE_DOCUMENT, {"version_id": str(version.id)}
+        session,
+        organization_id,
+        JOB_TYPE_SUMMARISE_DOCUMENT,
+        with_batch({"version_id": str(version.id)}, version.batch_key),
     )
     await session.flush()
     return job

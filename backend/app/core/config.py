@@ -348,6 +348,17 @@ class Settings(BaseSettings):
     # person approves in the offering review. Never applied on its own.
     documents_offering_proposals_enabled: bool = True
 
+    # Phase 12: the search on Our Offerings. A person asks a question; one Gemini call answers it
+    # from our documents, knowledge cards and approved offerings only (G1: never another vendor),
+    # with every claim cited. How much of the library each answer may read:
+    knowledge_search_cards: int = 8
+    knowledge_search_passages: int = 10
+    knowledge_search_max_chars: int = 9000
+    # Offerings listed in the prompt; past this many, those sharing words with the question first.
+    knowledge_search_max_offerings: int = 60
+    # Questions one person may ask in a day (each is one Gemini call). 0 switches the search off.
+    knowledge_search_daily_limit: int = 50
+
     # Phase 11: Google Drive links as a source of documents. A list of links (files, folders,
     # sheets) that people add; the worker reads them read-only and puts what it finds through the
     # same pipeline as an upload. Off until switched on.

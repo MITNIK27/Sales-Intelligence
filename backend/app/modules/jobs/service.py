@@ -2,11 +2,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, select, update
+from sqlalchemy import CursorResult, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import SessionLocal
-from app.modules.jobs.lanes import conflict_keys, is_long
+from app.modules.jobs.lanes import KEY_FIELDS, LONG_JOB_TYPES, busy_values, conflict_keys, is_long
 from app.modules.jobs.models import STATUS_DONE, STATUS_FAILED, STATUS_PENDING, STATUS_RUNNING, Job
 from app.modules.usage.context import current_user_id
 
@@ -90,18 +90,21 @@ async def claim_next_job(
     A long job is skipped while no long slot is free (`allow_long` False), and a job about the same
     company or run as one already running (`busy_keys`) waits for it. Nothing is skipped for good:
     a skipped job stays pending and is taken as soon as it may run. Only one worker exists (the
-    database lock), so no other process is claiming; the update still checks the job is pending."""
+    database lock), so no other process is claiming; the update still checks the job is pending.
+
+    Jobs that may not start now are left out in the query itself, not only after it: a folder of
+    hundreds of files waiting for their turn must not fill the `candidates` window and hide a
+    quick job queued after them."""
+    stmt = select(Job).where(Job.status == STATUS_PENDING)
+    if not allow_long:
+        stmt = stmt.where(Job.job_type.not_in(LONG_JOB_TYPES))
+    for field, label in KEY_FIELDS:
+        values = busy_values(busy_keys, label)
+        if values:
+            value = Job.payload[field].as_string()
+            stmt = stmt.where(or_(value.is_(None), value.not_in(values)))
     pending = (
-        (
-            await session.execute(
-                select(Job)
-                .where(Job.status == STATUS_PENDING)
-                .order_by(Job.created_at)
-                .limit(candidates)
-            )
-        )
-        .scalars()
-        .all()
+        (await session.execute(stmt.order_by(Job.created_at).limit(candidates))).scalars().all()
     )
     for job in pending:
         if not allow_long and is_long(job.job_type):

@@ -12,6 +12,22 @@ export type Extras = {
 
 export const NO_EXTRAS: Extras = { focus: "", custom: [] };
 
+export const MAX_FOCUS_CHARS = 200; // the API's limit on the area to research
+
+// What another page may hand over when it opens Quick Check (router state): an area to research
+// and, optionally, a company. Anything else in the state is ignored.
+export type QuickCheckHandoff = { focus: string; company: string | null };
+
+export function quickCheckHandoff(state: unknown): QuickCheckHandoff | null {
+  if (!state || typeof state !== "object") return null;
+  const { focus, company } = state as { focus?: unknown; company?: unknown };
+  if (typeof focus !== "string") return null;
+  const area = focus.replace(/\s+/g, " ").trim().slice(0, MAX_FOCUS_CHARS);
+  if (!area) return null;
+  const name = typeof company === "string" ? company.trim() : "";
+  return { focus: area, company: name || null };
+}
+
 function clean(text: string): string {
   return text.replace(/\s+/g, " ").trim().slice(0, MAX_CRITERION_CHARS);
 }

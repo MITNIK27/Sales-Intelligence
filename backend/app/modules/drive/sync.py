@@ -11,6 +11,12 @@ Everything goes through the same path as an upload (`create_document`, `add_vers
 passages, cards and the rule that personal data reaches Gemini only are unchanged. Nothing here
 calls a model, and nothing is ever written to Drive.
 
+A folder keeps its shape: each file records the subfolder it sits in, and its document the folder
+path ("Proposals / BFSI / 2026"), so the library can group it. Every file reached from one link a
+person added (and the links found inside its sheets) shares one reading batch, so the worker reads
+them one at a time (`documents.batches`). A check that stops early marks the new or changed files
+it did not reach as waiting, rather than leaving them looking unchanged.
+
 One bad link or file never stops the run: each file is read inside its own savepoint, and what went
 wrong is recorded on it in words a person can act on. Two things stop it early, and what was read so
 far is kept either way: a person pressing Stop (`should_stop`), and Google no longer accepting the
@@ -32,6 +38,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.modules.documents.batches import drive_batch, join_folder
 from app.modules.documents.models import SOURCE_DRIVE, Document
 from app.modules.documents.reading import DocumentReadError
 from app.modules.documents.service import (
@@ -68,6 +75,7 @@ from app.modules.drive.models import (
     FILE_REMOVED,
     FILE_SKIPPED,
     FILE_SYNCED,
+    FILE_WAITING,
     DriveFile,
     DriveSource,
 )
@@ -96,6 +104,8 @@ class SyncCounts:
     skipped: int = 0
     failed: int = 0
     removed: int = 0
+    # Found (new, or changed in Drive) but not read because the check stopped first.
+    waiting: int = 0
     links_found: int = 0
     # True when the run stopped at the per-run file limit; the rest waits for the next run.
     stopped_at_limit: bool = False
@@ -114,7 +124,9 @@ def _short(text: str) -> str:
     return text[:_REASON_CHARS]
 
 
-async def _file_row(session: AsyncSession, source: DriveSource, info: DriveFileInfo) -> DriveFile:
+async def _file_row(
+    session: AsyncSession, source: DriveSource, info: DriveFileInfo, folder_path: str | None
+) -> DriveFile:
     row = (
         await session.execute(
             select(DriveFile).where(DriveFile.source_id == source.id, DriveFile.drive_id == info.id)
@@ -132,29 +144,42 @@ async def _file_row(session: AsyncSession, source: DriveSource, info: DriveFileI
         session.add(row)
     row.name = info.name[:255]
     row.mime_type = info.mime_type[:100]
+    row.folder_path = folder_path
     row.last_checked_at = _now()
     return row
 
 
+# A file found in a folder, and the subfolder path it sits in below the link ("BFSI / 2026"),
+# or None at the top.
+Listed = tuple[DriveFileInfo, str | None]
+
+
+def _part(name: str) -> str:
+    """A folder's name as one part of a path: a slash inside a name must not split it."""
+    return name.replace("/", "-").replace("\\", "-").strip() or "Untitled folder"
+
+
 async def _list_tree(
     client: DriveClient, folder_id: str, max_depth: int
-) -> tuple[list[DriveFileInfo], bool]:
-    """Every file in a folder and its subfolders, `max_depth` levels down, and whether the listing
-    is complete (a cut-off listing must not mark the files it did not reach as removed)."""
-    found: list[DriveFileInfo] = []
+) -> tuple[list[Listed], bool]:
+    """Every file in a folder and its subfolders, `max_depth` levels down, each with the subfolder
+    path it sits in, and whether the listing is complete (a cut-off listing must not mark the files
+    it did not reach as removed)."""
+    found: list[Listed] = []
     complete = True
+    paths: dict[str, str | None] = {folder_id: None}
     level = [folder_id]
-    seen = {folder_id}
     for depth in range(max_depth):
         below: list[str] = []
         for folder in level:
+            here = paths[folder]
             for info in await client.list_folder(folder):
                 if plan_for(info).action == ACTION_FOLDER:
-                    if info.id not in seen:
-                        seen.add(info.id)
+                    if info.id not in paths:
+                        paths[info.id] = join_folder(here, _part(info.name))
                         below.append(info.id)
                     continue
-                found.append(info)
+                found.append((info, here))
                 if len(found) >= _MAX_LISTED_PER_SOURCE:
                     return found, False
         if below and depth == max_depth - 1:
@@ -180,6 +205,16 @@ class Fetched:
     data: bytes
     links: list[str] = field(default_factory=list)
     note: str | None = None
+
+
+@dataclass
+class Reading:
+    """Where a file's document belongs: its folder path for the library ("Proposals / BFSI", the
+    folder link's title and the subfolders below it; None for a single file), and the reading batch
+    shared by everything reached from the same person's link."""
+
+    folder: str | None
+    batch_key: str
 
 
 _DECK_AS_TEXT = (
@@ -277,6 +312,7 @@ async def _store(
     info: DriveFileInfo,
     filename: str,
     data: bytes,
+    reading: "Reading",
 ) -> str:
     """Puts the bytes in the library: a new document, or a new version of the file's own document.
     Returns "new", "changed" or "unchanged" (the same bytes were already there)."""
@@ -284,13 +320,23 @@ async def _store(
     try:
         if document is None:
             detail = await create_document(
-                session, source.organization_id, filename=filename, data=data, name=info.name
+                session,
+                source.organization_id,
+                filename=filename,
+                data=data,
+                name=info.name,
+                batch_key=reading.batch_key,
             )
             row.document_id = detail.id
             outcome = "new"
         else:
             await add_version(
-                session, source.organization_id, document.id, filename=filename, data=data
+                session,
+                source.organization_id,
+                document.id,
+                filename=filename,
+                data=data,
+                batch_key=reading.batch_key,
             )
             outcome = "changed"
     except DuplicateDocumentError as exc:
@@ -305,6 +351,7 @@ async def _store(
         document.source_url = (info.web_link or source.url)[:1000]
         document.source_modified_at = info.modified_time
         document.business_unit = source.business_unit
+        document.folder = reading.folder
         if source.created_by is not None:
             document.uploaded_by = source.created_by
     return outcome
@@ -318,9 +365,11 @@ async def _sync_file(
     settings: Settings,
     counts: SyncCounts,
     queue: list[DriveSource],
+    reading: Reading,
+    folder_path: str | None,
 ) -> bool:
     """One file. Returns True when it was downloaded (it counts against the per-run limit)."""
-    row = await _file_row(session, source, info)
+    row = await _file_row(session, source, info, folder_path)
     if row.state == FILE_EXCLUDED:
         return False
     plan = plan_for(info)
@@ -336,7 +385,9 @@ async def _sync_file(
     try:
         async with session.begin_nested():
             fetched = await _content(client, info, plan, max_bytes)
-            outcome = await _store(session, source, row, info, fetched.filename, fetched.data)
+            outcome = await _store(
+                session, source, row, info, fetched.filename, fetched.data, reading
+            )
             if fetched.links:
                 added, other = await _add_found_links(session, source, fetched.links, settings)
                 queue.extend(added)
@@ -378,6 +429,37 @@ async def _sync_file(
     return True
 
 
+_WHY_WAITING = {
+    "limit": "Found in the last check, not read yet: the check reached its limit for one run.",
+    "stopped": "Found in the last check, not read yet: the check was stopped.",
+    "paused": "Found in the last check, not read yet: the link was paused.",
+}
+
+
+async def _mark_waiting(
+    session: AsyncSession,
+    source: DriveSource,
+    left: list[Listed],
+    counts: SyncCounts,
+    why: str,
+) -> None:
+    """The files a check listed but stopped before reading. A new file, or one Drive says changed
+    since it was read, is marked waiting so nobody takes it for read; the rest keep their state.
+    Nothing is downloaded and no shortcut is followed: the next check reads them."""
+    for info, folder_path in left:
+        row = await _file_row(session, source, info, folder_path)
+        if row.state == FILE_EXCLUDED:
+            continue
+        plan = plan_for(info)
+        if plan.action == ACTION_SKIP or not plan.filename:
+            row.state, row.reason = FILE_SKIPPED, plan.reason
+            continue
+        if row.state == FILE_SYNCED and row.document_id and row.revision_key == info.version_key:
+            continue
+        row.state, row.reason = FILE_WAITING, _WHY_WAITING[why]
+        counts.waiting += 1
+
+
 async def _mark_missing_removed(
     session: AsyncSession, source: DriveSource, seen: set[str], counts: SyncCounts, why: str
 ) -> None:
@@ -404,6 +486,7 @@ async def _sync_source(
     queue: list[DriveSource],
     budget: list[int],
     should_stop: ShouldStop | None,
+    batch_key: str,
 ) -> None:
     # Paused since the check began (the list of links was read at the start): leave it alone.
     await session.refresh(source, ["enabled"])
@@ -434,6 +517,7 @@ async def _sync_source(
     source.title = info.name[:255]
     await session.commit()
     complete = True
+    files: list[Listed]
     if plan_for(info).action == ACTION_FOLDER:
         try:
             files, complete = await _list_tree(client, info.id, settings.drive_max_folder_depth)
@@ -442,22 +526,28 @@ async def _sync_source(
         except DriveError as exc:
             source.access_state, source.last_status = ACCESS_ERROR, _short(str(exc))
             return
+        title = _part(info.name)
     else:
-        files = [info]
+        files = [(info, None)]
+        title = None
 
     seen: set[str] = set()
-    for file in files:
+    for index, (file, folder_path) in enumerate(files):
+        stopped_why: str | None = None
         if budget[0] <= 0:
             counts.stopped_at_limit = True
-            complete = False
-            break
-        if should_stop is not None and await should_stop():
+            stopped_why = "limit"
+        elif should_stop is not None and await should_stop():
             counts.stopped = True
+            stopped_why = "stopped"
+        else:
+            await session.refresh(source, ["enabled"])
+            if not source.enabled:  # paused while the check was running
+                stopped_why = "paused"
+        if stopped_why is not None:
             complete = False
-            break
-        await session.refresh(source, ["enabled"])
-        if not source.enabled:  # paused while the check was running
-            complete = False
+            await _mark_waiting(session, source, files[index:], counts, stopped_why)
+            await session.commit()
             break
         try:
             resolved = await _resolve_shortcut(client, file)
@@ -466,7 +556,10 @@ async def _sync_source(
         except DriveError:
             resolved = file  # a shortcut to something we cannot open: skipped with its reason
         seen.add(resolved.id)
-        if await _sync_file(session, client, source, resolved, settings, counts, queue):
+        reading = Reading(folder=join_folder(title, folder_path), batch_key=batch_key)
+        if await _sync_file(
+            session, client, source, resolved, settings, counts, queue, reading, folder_path
+        ):
             budget[0] -= 1
         await session.commit()  # this file is saved, and nothing stays locked for the next one
     if complete:
@@ -476,7 +569,7 @@ async def _sync_source(
     source.last_status = _status_line(files, complete)
 
 
-def _status_line(files: list[DriveFileInfo], complete: bool) -> str:
+def _status_line(files: list[Listed], complete: bool) -> str:
     noun = "file" if len(files) == 1 else "files"
     line = f"{len(files)} {noun} found."
     return line if complete else f"{line} Not all of it was read in this run."
@@ -493,7 +586,8 @@ async def run_sync(
     should_stop: ShouldStop | None = None,
 ) -> SyncCounts:
     """Reads the enabled links (or only those named), the people's own links first, then what was
-    found inside sheets. Commits as it goes (see the top of this file)."""
+    found inside sheets. Commits as it goes (see the top of this file). `progress` hears
+    (done, total, current=<link id>) as each link starts, and (done, total) as it ends."""
     stmt = select(DriveSource).where(
         DriveSource.organization_id == organization_id, DriveSource.enabled.is_(True)
     )
@@ -510,9 +604,20 @@ async def run_sync(
             counts.stopped = True
             break
         source = queue.pop(0)
+        if progress is not None:
+            # Which link is being read now, so the panel can say so on its row.
+            await progress(done, done + len(queue) + 1, current=str(source.id))
         try:
             await _sync_source(
-                session, client, source, settings, counts, queue, budget, should_stop
+                session,
+                client,
+                source,
+                settings,
+                counts,
+                queue,
+                budget,
+                should_stop,
+                drive_batch(await _root_id(session, source)),
             )
         except AccessExpiredError as exc:
             counts.access_ran_out = True
@@ -526,6 +631,17 @@ async def run_sync(
         if progress is not None:
             await progress(done, done + len(queue))
     return counts
+
+
+async def _root_id(session: AsyncSession, source: DriveSource) -> uuid.UUID:
+    """The link a person added that this one was reached from (itself, for a person's own link)."""
+    current, steps = source, 0
+    while current.found_via_id is not None and steps < 20:
+        parent = await session.get(DriveSource, current.found_via_id)
+        if parent is None:
+            break
+        current, steps = parent, steps + 1
+    return current.id
 
 
 def counts_dict(counts: SyncCounts) -> dict[str, Any]:

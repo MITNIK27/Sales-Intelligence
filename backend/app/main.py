@@ -14,6 +14,7 @@ from app.api.v1.enrichment import router as enrichment_router
 from app.api.v1.health import router as health_router
 from app.api.v1.ingestion import router as ingestion_router
 from app.api.v1.jobs import router as jobs_router
+from app.api.v1.knowledge_search import router as knowledge_search_router
 from app.api.v1.market_discovery import router as market_discovery_router
 from app.api.v1.monitor import router as monitor_router
 from app.api.v1.offerings import router as offerings_router
@@ -73,6 +74,7 @@ for router in (
     users_router,
     ingestion_router,
     jobs_router,
+    knowledge_search_router,
     companies_router,
     contacts_router,
     dashboard_router,

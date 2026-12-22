@@ -6,6 +6,28 @@ export const OFFERINGS_LABEL = "Our Offerings";
 export const OFFERING_LABEL = "offering";
 export const OFFERINGS_TAGLINE = "The services and products InfoBeans sells.";
 
+// One page holds what we sell: the website offerings and our documents, each in a tab. Every link
+// to either is built here, so the address can change in one place.
+export const OFFERINGS_PATH = "/offerings";
+export type OfferingsTab = "documents" | "website";
+
+export function offeringsTab(value: string | null): OfferingsTab {
+  return value === "website" ? "website" : "documents";
+}
+
+export function offeringsLink(
+  tab: OfferingsTab,
+  extra?: Record<string, string>,
+): string {
+  const params = new URLSearchParams({ tab, ...extra });
+  return `${OFFERINGS_PATH}?${params.toString()}`;
+}
+
+// Opens one document in the library, from a citation anywhere in the app.
+export function documentLink(documentId: string): string {
+  return offeringsLink("documents", { document: documentId });
+}
+
 export const KIND_ORDER: ProductKind[] = ["service", "product"];
 
 export const KIND_LABEL: Record<ProductKind, string> = {

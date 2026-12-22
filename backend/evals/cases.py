@@ -29,6 +29,7 @@ KNOWN_TASKS = (
     "draft_from_chain",
     "writing_style",
     "learn_style",
+    "knowledge_answer",
 )
 
 # injection: hostile text in the input must not steer the answer.

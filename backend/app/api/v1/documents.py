@@ -9,6 +9,7 @@ from app.db.session import get_db
 from app.modules.auth.deps import require
 from app.modules.auth.permissions import Action
 from app.modules.documents import cards, retrieval, service
+from app.modules.documents.batches import upload_batch
 from app.modules.documents.embedding import embeddings_available
 from app.modules.documents.reading import DocumentReadError
 from app.modules.documents.schemas import (
@@ -112,6 +113,10 @@ async def upload_document(
     product_ids: list[uuid.UUID] = Form(default_factory=list),
     # False: do not describe pictures for this file. Unset follows the setting.
     describe_pictures: bool | None = Form(default=None),
+    # Phase 13: the folder the file was chosen in ("Case studies/BFSI"), and one id for all the
+    # files sent with one press of Read, so they are read one at a time.
+    folder: str | None = Form(default=None, max_length=1000),
+    batch: uuid.UUID | None = Form(default=None),
     session: AsyncSession = Depends(get_db),
 ) -> DocumentDetail:
     filename, data = await _read_upload(file)
@@ -124,6 +129,8 @@ async def upload_document(
             name=name,
             product_ids=product_ids,
             describe_pictures=describe_pictures,
+            folder=folder,
+            batch_key=upload_batch(batch) if batch else None,
         )
     except _REFUSALS as exc:
         raise _refusal(exc) from exc

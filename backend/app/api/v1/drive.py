@@ -13,6 +13,7 @@ from app.db.session import get_db
 from app.modules.auth.deps import require, signed_in
 from app.modules.auth.models import User
 from app.modules.auth.permissions import Action, allowed
+from app.modules.documents import service as documents_service
 from app.modules.documents.service import DocumentBusyError
 from app.modules.drive import connection, service
 from app.modules.drive.client import AccessRefusedError, DriveError
@@ -61,9 +62,12 @@ _REFUSALS = (
 )
 
 
-def _out(source: object, counts: dict[str, int]) -> DriveSourceOut:
+def _out(
+    source: object, counts: dict[str, int], reading: dict[str, int] | None = None
+) -> DriveSourceOut:
     out = DriveSourceOut.model_validate(source)
     out.files = counts
+    out.reading = reading or {}
     return out
 
 
@@ -121,8 +125,9 @@ async def connect(
 
 @router.get("/sources", response_model=list[DriveSourceOut])
 async def list_sources(session: AsyncSession = Depends(get_db)) -> list[DriveSourceOut]:
+    reading = await service.reading_counts(session, DEFAULT_ORGANIZATION_ID)
     return [
-        _out(source, counts)
+        _out(source, counts, reading.get(source.id))
         for source, counts in await service.list_sources(session, DEFAULT_ORGANIZATION_ID)
     ]
 
@@ -179,7 +184,16 @@ async def list_files(
         rows = await service.list_files(session, DEFAULT_ORGANIZATION_ID, source_id)
     except _REFUSALS as exc:
         raise _refusal(exc) from exc
-    return [DriveFileOut.model_validate(row) for row in rows]
+    states = await documents_service.reading_states(
+        session, DEFAULT_ORGANIZATION_ID, [r.document_id for r in rows if r.document_id]
+    )
+    out: list[DriveFileOut] = []
+    for row in rows:
+        item = DriveFileOut.model_validate(row)
+        if row.document_id in states:
+            item.document_status, item.queue_position = states[row.document_id]
+        out.append(item)
+    return out
 
 
 @router.post("/files/{file_id}/exclude", response_model=DriveFileOut, dependencies=LEADS_ONLY)
