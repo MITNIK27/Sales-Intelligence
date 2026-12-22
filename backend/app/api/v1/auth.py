@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.core.tenancy import DEFAULT_ORGANIZATION_ID
 from app.db.session import get_db
 from app.modules.auth import service
-from app.modules.auth.deps import require, verified_identity
+from app.modules.auth.deps import require, signed_in, verified_identity
 from app.modules.auth.models import USER_STATUS_ACTIVE, User
 from app.modules.auth.permissions import Action, actions_for
 from app.modules.auth.schemas import (
@@ -77,6 +77,16 @@ async def me(
         user=(await _with_names(session, [user]))[0],
         actions=actions_for(user.role),
     )
+
+
+@auth_router.post("/guide-seen", response_model=UserOut)
+async def guide_seen(
+    user: User = Depends(signed_in), session: AsyncSession = Depends(get_db)
+) -> UserOut:
+    """The person was shown the guide (About SI) on their first visit; it is not shown again."""
+    await service.mark_guide_seen(session, user)
+    await session.commit()
+    return (await _with_names(session, [user]))[0]
 
 
 @auth_router.post("/access-requests", response_model=AccessRequestResult, status_code=201)

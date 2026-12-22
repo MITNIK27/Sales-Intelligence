@@ -535,6 +535,18 @@ were written. See [ADR 0018](decisions/0018-pitch-chain.md).
   eval task `learn_style` awaits its first report; migration `d9a4e6b2c815` awaits rehearsal and the
   owner's go.
 
+## The guide on a first visit (Phase 17) — **Built; awaiting migration and a browser check**
+
+- Asked for by the owner, 2026-12-23: new people, and once everyone who signed up before, should
+  land on About SI first, and only once.
+- `users.guide_seen_at` (migration `e7b2c4d9a1f3`, expand only) starts empty for everyone. After
+  sign-in, a person with no date is sent to About SI with a welcome (Read the guide, Continue where
+  I was going, or a quick start). The date is saved the moment the welcome shows
+  (`POST /auth/guide-seen`), so it never comes back, on any computer. The guide stays under About
+  SI in the menu.
+- Each page tile on About SI opens its steps and tip; a "Handy everywhere" strip covers list
+  search, speaking and asking about our offerings.
+
 ## Search on the list pages (Phase 16) — **Built; awaiting a browser check**
 
 - Asked for by the owner, 2026-12-22. A small magnifier button next to each list's main actions

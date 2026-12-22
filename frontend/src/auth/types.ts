@@ -10,6 +10,8 @@ export type AppUser = {
   role: UserRole;
   status: UserStatus;
   last_sign_in_at: string | null;
+  // When they were first shown the guide (About SI); null means it is shown at their next visit.
+  guide_seen_at?: string | null;
   invited_by: string | null;
   created_at: string;
   // False until an invited person signs in for the first time.

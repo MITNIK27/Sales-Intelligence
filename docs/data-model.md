@@ -21,7 +21,8 @@ at them; only an invitation nobody used can be removed.
 - `id`, `organization_id` (FK), `firebase_uid` (unique, nullable until the first sign-in), `email`
   (unique, lower-case), `display_name` (nullable, from Google), `role` (`admin` | `manager` | `rep`),
   `status` (`active` | `disabled`), `last_sign_in_at` (nullable, written at most every 15 minutes),
-  `invited_by` (FK users, nullable; empty for the first admin), `created_at`, `updated_at`
+  `guide_seen_at` (nullable; when About SI was first shown to them, so it is shown once and never
+  again, migration `e7b2c4d9a1f3`), `invited_by` (FK users, nullable; empty for the first admin), `created_at`, `updated_at`
 
 ### AccessRequest (table `access_requests`)
 Someone signed in with an allowed Google account but no invitation, and pressed Request access.

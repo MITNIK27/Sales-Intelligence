@@ -43,7 +43,7 @@ export const PRINCIPLES: { title: string; text: string }[] = [
   },
   {
     title: "AI steps cost credits",
-    text: "Searching, research, pitches, emails, writing styles and learning from edits call paid services. Reading, editing, approving and swapping do not.",
+    text: "Searching for companies, research, answers about our offerings, pitches, emails, writing styles and learning from edits call paid services. Reading, editing, approving, speaking into a box and searching a list do not.",
   },
 ];
 
@@ -160,6 +160,27 @@ export const LEARNING_LOOP: { title: string; text: string }[] = [
   },
 ];
 
+// Things that work the same on many pages, shown before the page tiles.
+export const EVERYWHERE: { title: string; text: string; where: string }[] = [
+  {
+    title: "Search any list",
+    text: 'Select the magnifier beside a list, or press "/", and type. Every word you type must appear in the row. Esc or the X closes the search and shows everything again.',
+    where:
+      "Companies, Outreach drafts, Role Categories, User Management and Our Offerings",
+  },
+  {
+    title: "Speak instead of typing",
+    text: "Select the microphone in a box and speak; pauses are fine. Nothing is searched until you press the button in the listening bar. Your browser turns speech into text, so it costs nothing.",
+    where:
+      "Ask what we can offer, Quick Check and Market Discovery, in Chrome or Edge",
+  },
+  {
+    title: "Ask about what we sell",
+    text: "On Our Offerings, ask a question in plain words and get an answer written only from our documents and offerings, with every claim linked to its source.",
+    where: "Our Offerings",
+  },
+];
+
 export const PAGES: PageGuide[] = [
   {
     to: "/",
@@ -176,12 +197,13 @@ export const PAGES: PageGuide[] = [
     to: "/offerings",
     title: "Our Offerings",
     group: "Workspace",
-    what: "Everything about what InfoBeans sells, in one place: a search over our own material, our documents, and the offerings from our website.",
+    what: "Everything about what InfoBeans sells, in one place: answers from our own material, our documents, and the offerings from our website.",
     how: [
-      'Ask the search at the top a question, such as "Salesforce in Indian insurance companies". It answers only from our documents and offerings, shows which ones fit, the proof we can show, what we have no material for and how to get ready, and cites every source.',
-      "Ask follow-up questions in the same conversation, then go to Market Discovery or Quick Check to find the companies. Your earlier searches are kept for you alone.",
-      "Documents tab: upload decks, PDFs, Word and text files, or add Google Drive links. SI reads each into a summary and short knowledge cards, checked against the page they came from. A changed Drive file becomes a new version. Managers check all links, pause, remove and delete.",
-      "Website offerings tab: offerings are read from the InfoBeans website as proposals, and a person approves each one. Offerings you add by hand are never changed by the website check.",
+      'Ask what we can offer: type or speak a question, such as "Salesforce in Indian insurance companies". It answers only from our documents and offerings, shows which ones fit, the proof we can show, what we have no material for and how to get ready, and cites every source.',
+      "Choose areas (Storage, ServiceNow, Salesforce, BFSI, AI Led Engineering or Other) to read only those documents. Ask follow-ups in the same conversation, then go to Market Discovery or Quick Check. Your earlier questions are kept for you alone.",
+      "The magnifier at the top right finds documents, services and products at once, grouped, with the matching words marked. Each tab also has its own search.",
+      "Documents tab: upload files or whole folders, or add Google Drive links. Files are read one at a time, and each shows where it is in line. Folders keep their structure and open to show their files. A changed Drive file becomes a new version. Managers check all links, pause, remove and delete.",
+      "Website offerings tab: the website check proposes new, changed and removed offerings. Open the list of changes, tick the ones you want, and press Approve (N) or Reject (N), or decide one at a time. Offerings you add by hand are never changed by the check.",
     ],
     gets: "An approved list of what we sell, proof for every pitch, and answers you can trace to the page they came from.",
     tip: "Only Google Gemini reads document content. When we have no material on something, the search says so instead of guessing.",
@@ -192,7 +214,7 @@ export const PAGES: PageGuide[] = [
     group: "Workspace",
     what: "Find new companies from a plain description of the market you want.",
     how: [
-      "Describe the companies you want, and choose the offerings and roles to focus on.",
+      "Describe the companies you want, typed or spoken, and choose the offerings and roles to focus on.",
       "Check how SI understood you, then start the run.",
       "One background run finds companies, checks them, ranks them by Priority Score, sorts their people by role and builds a pitch for the main contacts.",
       'Open the worklist. Contacts with a pitch show "Pitch ready to review".',
@@ -206,9 +228,9 @@ export const PAGES: PageGuide[] = [
     group: "Workspace",
     what: "A fast answer about one company: is it worth pursuing, and what might fit.",
     how: [
-      "Type a company name or website, and a focus area if you have one.",
-      "Read the yes, maybe or no, with its evidence and the offerings that might fit.",
-      "Save the company if you want to work on it.",
+      "Type or say a company name or website, and add a focus area under Advanced if you have one.",
+      "Read the yes, maybe or no, with its evidence and the offerings that might fit. If it found the wrong company, choose Not this one.",
+      "Save the company if you want to work on it. Your earlier checks are listed below, to open again.",
     ],
     gets: "A reasoned yes, maybe or no for one company.",
     tip: "Nothing is saved until you save the company.",
@@ -219,6 +241,7 @@ export const PAGES: PageGuide[] = [
     group: "Workspace",
     what: "Every company you are working on, and those marked Not a fit.",
     how: [
+      "Find a company with the magnifier: it looks in names, websites and industries across every page of the list.",
       "Overview: what SI knows about the company and its website.",
       "Brief: per business area, how the evidence connects to what we could offer, with verified, inferred and unsupported links shown differently.",
       "People: confirm contacts, build and approve a pitch, and write the email.",
@@ -233,7 +256,7 @@ export const PAGES: PageGuide[] = [
     group: "Workspace",
     what: "Your emails and follow-ups in one place.",
     how: [
-      'Drafts: review, edit or copy each email, and open "Why this email" to see its pitch.',
+      'Drafts: review, edit or copy each email, and open "Why this email" to see its pitch. The magnifier finds drafts by company, person, subject or words in the email.',
       "Send it from your mailbox, then mark it as sent here.",
       "Follow-ups: who is due a follow-up, and the best time to send it.",
     ],
@@ -248,6 +271,7 @@ export const PAGES: PageGuide[] = [
     how: [
       "Keep the categories that match who you sell to.",
       "SI uses them to sort each company's people and pick who to write to.",
+      "The magnifier finds a category by name, description or framing.",
     ],
     gets: "People sorted by how much they matter to the deal.",
   },
@@ -259,6 +283,7 @@ export const PAGES: PageGuide[] = [
     how: [
       "Invite people by their InfoBeans email.",
       "Change roles, deactivate accounts and answer access requests.",
+      "The magnifier finds people by name, email, role or status.",
     ],
     gets: "The right people, each with the right role.",
     action: ACTIONS.usersManage,

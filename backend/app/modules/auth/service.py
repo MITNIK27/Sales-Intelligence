@@ -353,3 +353,12 @@ async def dismiss_request(
     request.status, request.decided_by, request.decided_at = REQUEST_DISMISSED, actor.id, _now()
     await session.flush()
     return request
+
+
+async def mark_guide_seen(session: AsyncSession, user: User) -> User:
+    """Records that the person was shown the guide, so it is not shown again. The first time
+    stays: a later call changes nothing."""
+    if user.guide_seen_at is None:
+        user.guide_seen_at = _now()
+        await session.flush()
+    return user

@@ -14,6 +14,8 @@ class UserOut(BaseModel):
     role: str
     status: str
     last_sign_in_at: datetime | None
+    # When they were first shown the guide; empty means it is shown at their next visit.
+    guide_seen_at: datetime | None = None
     invited_by: uuid.UUID | None
     created_at: datetime
     # False until the invited person signs in for the first time.

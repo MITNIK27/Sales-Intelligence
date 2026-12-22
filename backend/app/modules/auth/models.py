@@ -60,6 +60,9 @@ class User(Base, TimestampMixin, UpdatedAtMixin):
         String(20), default=USER_STATUS_ACTIVE, server_default=USER_STATUS_ACTIVE
     )
     last_sign_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When they were first shown the guide (About SI). Empty until then, so everyone, including
+    # people who signed up before the guide existed, lands on it once and never again.
+    guide_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Who invited them (empty for the first admin, who comes from AUTH_BOOTSTRAP_ADMINS).
     invited_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
 

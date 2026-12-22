@@ -19,6 +19,11 @@ import { Logo } from "@/components/Logo";
 import { Wordmark } from "@/components/Wordmark";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  guideLink,
+  needsGuide,
+  shownInThisTab,
+} from "@/features/about/firstVisit";
 import { AppLayout } from "@/layout/AppLayout";
 import { APP_NAME } from "@/lib/app-meta";
 
@@ -350,7 +355,7 @@ function Waiting() {
 // In front of the whole app: the app itself for people with access; the app frame with one card
 // for people signed in without it; the sign-in page for everyone else.
 export function RequireAccess() {
-  const { phase } = useAuth();
+  const { phase, me } = useAuth();
   const location = useLocation();
   if (phase === "loading") return <Waiting />;
   // Signed out for being idle: the page stays mounted (so nothing typed is lost) but hidden.
@@ -384,6 +389,10 @@ export function RequireAccess() {
         state={{ from: location.pathname + location.search }}
       />
     );
+  // First visit (and, once, everyone who signed up before the guide existed): About SI first.
+  const from = location.pathname + location.search;
+  if (needsGuide(me?.user?.guide_seen_at, location.pathname, shownInThisTab()))
+    return <Navigate to={guideLink(from)} replace />;
   return (
     <>
       <Outlet />

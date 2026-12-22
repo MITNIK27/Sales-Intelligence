@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   Check,
   CheckCircle2,
+  ChevronDown,
   Coins,
   Eye,
   Gavel,
@@ -11,6 +12,7 @@ import {
   Mail,
   MailCheck,
   MessageCircleQuestion,
+  Mic,
   Package,
   PenLine,
   Radar,
@@ -22,15 +24,18 @@ import {
   Sparkles,
   UserCheck,
   Waypoints,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
+import { apiPost } from "@/api/client";
 import { useAuth } from "@/auth/AuthProvider";
 import { FlowSteps } from "@/components/FlowSteps";
 import {
   APPROVAL_LOOP,
+  EVERYWHERE,
   INTRO,
   LEARNING_LOOP,
   PAGES,
@@ -41,6 +46,7 @@ import {
   type PageGroup,
   type PageGuide,
 } from "@/features/about/aboutContent";
+import { markShownInThisTab, safeNext } from "@/features/about/firstVisit";
 import { StylePrecedence } from "@/features/writing/StylePrecedence";
 import { NAV_GROUPS } from "@/lib/nav";
 import { PAGE_SCROLL_ID } from "@/lib/pageScroll";
@@ -75,6 +81,7 @@ const PITCH_ICONS: LucideIcon[] = [
 const APPROVAL_ICONS: LucideIcon[] = [Sparkles, Eye, Gavel, CheckCircle2];
 const PRINCIPLE_ICONS: LucideIcon[] = [Gavel, MailCheck, ShieldCheck, Coins];
 const LEARNING_ICONS: LucideIcon[] = [Sparkles, Send, ScanSearch, Check];
+const EVERYWHERE_ICONS: LucideIcon[] = [Search, Mic, MessageCircleQuestion];
 
 // The sidebar's icon for a page, so the guide and the menu look the same.
 function iconFor(page: PageGuide): LucideIcon {
@@ -281,19 +288,13 @@ function Hero() {
   );
 }
 
-// One page as a tile, built like the dashboard's: white, bordered, the whole tile is the link, an
-// arrow at the top right, and a crimson edge and tint on hover.
+// One page as a tile, built like the dashboard's: white and bordered. Its name opens the page
+// (arrow at the top right, crimson edge on hover); "How to use it" opens its steps and tip in place.
 function PageTile({ page }: { page: PageGuide }) {
   const Icon = iconFor(page);
   const to = page.to ?? page.opensAt;
-  const body = (
-    <div
-      className={cn(
-        "relative flex h-full flex-col gap-3 border border-border bg-card p-5",
-        to &&
-          "transition-colors duration-200 hover:border-primary hover:bg-primary/5 group-focus-visible:border-primary",
-      )}
-    >
+  const head = (
+    <>
       {to && (
         <ArrowUpRight
           className="absolute right-4 top-4 size-4 text-primary-text"
@@ -307,41 +308,173 @@ function PageTile({ page }: { page: PageGuide }) {
         <Icon className="size-5" />
       </span>
       <div>
-        <h4 className="text-base font-semibold">{page.title}</h4>
+        <h4 className="pr-6 text-base font-semibold">{page.title}</h4>
         <p className="mt-1 text-sm text-muted-foreground">{page.what}</p>
       </div>
-      <p className="mt-auto border-t border-border pt-3 text-sm">
+    </>
+  );
+  return (
+    <div className="flex h-full flex-col border border-border bg-card transition-colors duration-200 has-[a:hover]:border-primary">
+      {to ? (
+        <Link
+          to={to}
+          className="relative flex flex-col gap-3 p-5 pb-3 hover:bg-primary/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+        >
+          {head}
+        </Link>
+      ) : (
+        <div className="relative flex flex-col gap-3 p-5 pb-3">{head}</div>
+      )}
+      <details className="group/how mx-5 border-t border-border">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-2.5 text-sm font-semibold text-primary-text hover:underline focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+          How to use it
+          <ChevronDown
+            className="size-4 transition-transform group-open/how:rotate-180 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+        </summary>
+        <ol className="mb-3 flex list-decimal flex-col gap-2 pl-5 text-sm leading-relaxed text-muted-foreground">
+          {page.how.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        {page.tip && (
+          <p className="mb-3 flex gap-2 bg-muted px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            <Lightbulb
+              className="mt-px size-3.5 shrink-0 text-primary-text"
+              aria-hidden="true"
+            />
+            {page.tip}
+          </p>
+        )}
+      </details>
+      <p className="mx-5 mt-auto border-t border-border py-3 text-sm">
         <span className="text-muted-foreground">You get </span>
         {page.gets.charAt(0).toLowerCase() + page.gets.slice(1)}
       </p>
       {page.where && (
-        <p className="text-xs text-muted-foreground">Find it: {page.where}</p>
+        <p className="mx-5 -mt-1 pb-3 text-xs text-muted-foreground">
+          Find it: {page.where}
+        </p>
       )}
     </div>
   );
-  return to ? (
-    <Link
-      to={to}
-      className="group block focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+}
+
+const QUICK_STARTS: { label: string; to: string }[] = [
+  { label: "Ask what we can offer", to: "/offerings" },
+  { label: "Find companies", to: "/market-discovery" },
+  { label: "Check one company", to: "/qualification/check" },
+];
+
+// The welcome on a person's first visit, above the guide. Shown once: the server records it as
+// soon as it appears. Plain card, crimson edge, no gradient or glow.
+function Welcome({
+  name,
+  next,
+  onClose,
+}: {
+  name: string | null;
+  next: string | null;
+  onClose: () => void;
+}) {
+  return (
+    <section
+      aria-labelledby="welcome-title"
+      className="relative mb-6 border border-border border-l-4 border-l-primary bg-card p-6"
     >
-      {body}
-    </Link>
-  ) : (
-    body
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close the welcome"
+        title="Close"
+        className="absolute right-3 top-3 flex size-8 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+      >
+        <X className="size-4" aria-hidden="true" />
+      </button>
+      <h2 id="welcome-title" className="pr-10 text-2xl font-bold">
+        Welcome to Sales Intelligence{name ? `, ${name}` : ""}.
+      </h2>
+      <p className="mt-2 max-w-3xl text-base leading-relaxed text-muted-foreground">
+        Start here: a few minutes on how SI works, the reasons behind every
+        email, and what each page is for. You will see this welcome only once.
+        The guide stays under About SI at the bottom of the menu.
+      </p>
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => scrollToSection("journey")}
+          className="inline-flex h-10 items-center gap-2 bg-primary px-5 text-base font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          Read the guide
+          <ArrowRight className="size-4" aria-hidden="true" />
+        </button>
+        <Link
+          to={next ?? "/"}
+          className="inline-flex h-10 items-center gap-2 border border-border px-5 text-base font-semibold hover:border-primary hover:text-primary-text"
+        >
+          {next ? "Continue where I was going" : "Go to the dashboard"}
+        </Link>
+      </div>
+      <p className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4 text-sm">
+        <span className="text-muted-foreground">Or start with</span>
+        {QUICK_STARTS.map((start) => (
+          <Link
+            key={start.to}
+            to={start.to}
+            className="border border-border px-2.5 py-1 font-medium hover:border-primary hover:text-primary-text"
+          >
+            {start.label}
+          </Link>
+        ))}
+      </p>
+    </section>
   );
 }
 
 // About SI: what the application is for and how to use each part of it, for everyone who signs in.
 // Pages a role cannot open are left out, as in the sidebar.
 export function AboutPage() {
-  const { can, me } = useAuth();
+  const { can, me, refresh } = useAuth();
   const active = useActiveSection();
+  const [params, setParams] = useSearchParams();
+  const unseen = !!me?.user && me.user.guide_seen_at == null;
+  // Decided on arrival, so the welcome stays while the person reads, even after it is recorded.
+  const [welcome, setWelcome] = useState(
+    () => params.get("welcome") === "1" || unseen,
+  );
+  const next = safeNext(params.get("next"));
+
+  // Record the first showing at once: this tab first (so moving on never bounces back here), then
+  // the server (so no other computer or browser shows it again).
+  useEffect(() => {
+    if (!unseen) return;
+    markShownInThisTab();
+    apiPost("/auth/guide-seen")
+      .then(() => refresh())
+      .catch(() => {
+        // Not recorded: it shows once more on a later visit, which is harmless.
+      });
+    // Only on arrival.
+  }, []);
+
+  function closeWelcome() {
+    setWelcome(false);
+    setParams({}, { replace: true });
+  }
   const pages = PAGES.filter((p) => !p.action || can(p.action));
   const myRole = me?.user?.role;
   const roles = rolesVisibleTo(myRole);
 
   return (
     <div className="mx-auto w-full max-w-[1320px]">
+      {welcome && (
+        <Welcome
+          name={me?.name?.split(" ")[0] ?? null}
+          next={next}
+          onClose={closeWelcome}
+        />
+      )}
       <Hero />
       <SectionNav active={active} />
 
@@ -510,8 +643,34 @@ export function AboutPage() {
         number={5}
         eyebrow="Every page"
         title="What each page is for, and how to get the most from it."
-        lead="Grouped as in the menu. Select a tile to open the page."
+        lead="Grouped as in the menu. Select a page's name to open it, or How to use it for its steps."
       >
+        <h3 className="mb-3 text-base font-semibold">Handy everywhere</h3>
+        <div className="mb-10 grid gap-4 md:grid-cols-3">
+          {EVERYWHERE.map((item, i) => {
+            const Icon = EVERYWHERE_ICONS[i] ?? Check;
+            return (
+              <div
+                key={item.title}
+                className="flex flex-col gap-2 border border-border bg-card p-5"
+              >
+                <div className="flex items-center gap-3">
+                  <Icon
+                    className="size-5 shrink-0 text-primary-text"
+                    aria-hidden="true"
+                  />
+                  <h4 className="font-bold">{item.title}</h4>
+                </div>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {item.text}
+                </p>
+                <p className="mt-auto border-t border-border pt-2 text-xs text-muted-foreground">
+                  Where: {item.where}
+                </p>
+              </div>
+            );
+          })}
+        </div>
         <div className="space-y-8">
           {NAV_GROUPS.map((g) => g.label as PageGroup)
             .concat("Account")
