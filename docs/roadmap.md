@@ -535,7 +535,15 @@ were written. See [ADR 0018](decisions/0018-pitch-chain.md).
   eval task `learn_style` awaits its first report; migration `d9a4e6b2c815` awaits rehearsal and the
   owner's go.
 
-## Folders, read one file at a time (Phase 13) — **Built; awaiting the migration and a browser check**
+## Speak a question to the search (Phase 14) — **Built; awaiting a browser check**
+
+- A microphone in "Ask what we can offer" and in the follow-up box. The words appear as they are
+  recognised; nothing is searched until the person presses Search (owner, 2026-12-22: a pause must
+  not submit). Stop keeps the words to edit.
+- The browser's own speech-to-text: no model of ours, no tokens, no server change. Not shown in
+  browsers without it (Firefox) or on plain http. See ADR 0023, point 10.
+
+## Folders, read one file at a time (Phase 13) — **Built, migrated and checked (2026-12-22)**
 
 Asked for by the owner, 2026-12-22: a folder showed as a flat list, every file looked as if it were
 read at once, and "checked" was unclear.
@@ -551,9 +559,9 @@ read at once, and "checked" was unclear.
   read yet, Ready, Nothing readable, Not shared, Paused); a file says "Waiting, 3rd in line", "Being
   read now" or "Ready". A check that stops early marks what it did not reach as found, not read yet.
   Links found in a sheet fold under it, take its area, and the sharing note appears once.
-- **Waiting.** Migration `c3e9a5d7f182` (rehearsed on the test database) awaits the owner.
+- **Migration** `c3e9a5d7f182`, applied by the owner on 2026-12-22.
 
-## Search on Our Offerings (Phase 12) — **Built; awaiting the migration, the first eval report and a browser check**
+## Search on Our Offerings (Phase 12) — **Built, migrated and checked; awaiting the first eval report**
 
 Asked for by Taru. See [ADR 0023](decisions/0023-internal-search.md).
 
@@ -566,8 +574,8 @@ Asked for by Taru. See [ADR 0023](decisions/0023-internal-search.md).
   handed over).
 - **More.** An area filter by business unit; follow-up questions; each person's own earlier
   searches, shown as they were; 50 questions per person per day.
-- **Waiting.** Migration `a7d3f9c1b254` (rehearsed on the test database) awaits the owner. The eval
-  task `knowledge_answer` (8 cases) awaits its first report.
+- **Waiting.** Migration `a7d3f9c1b254` applied by the owner on 2026-12-22. The eval task
+  `knowledge_answer` (8 cases) awaits its first report.
 
 ## Google Drive Links as a Document Source (Phase 11, steps 1 to 4) — **Built; read with each person's own Google access, asked once**
 

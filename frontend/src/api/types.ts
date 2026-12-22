@@ -1358,8 +1358,9 @@ export type LibraryDocument = {
 export type DocumentSource = "upload" | "drive";
 
 // Google Drive links as a source of documents (Phase 11); mirrors backend/app/modules/drive.
+// "other": material that belongs to none of the five units.
 export type BusinessUnit =
-  "storage" | "servicenow" | "salesforce" | "bfsi" | "aile";
+  "storage" | "servicenow" | "salesforce" | "bfsi" | "aile" | "other";
 export type DriveLinkKind =
   "doc" | "slides" | "sheet" | "file" | "folder" | "unsupported";
 export type DriveAccess =

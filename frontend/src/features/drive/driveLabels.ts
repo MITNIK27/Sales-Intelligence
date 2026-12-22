@@ -16,6 +16,7 @@ export const BUSINESS_UNITS: BusinessUnit[] = [
   "salesforce",
   "bfsi",
   "aile",
+  "other",
 ];
 
 // Used when the server has not answered yet; the server's own labels win once it has.
@@ -25,6 +26,7 @@ export const BUSINESS_UNIT_LABEL: Record<BusinessUnit, string> = {
   salesforce: "Salesforce",
   bfsi: "BFSI",
   aile: "AI Led Engineering",
+  other: "Other",
 };
 
 export const KIND_LABEL: Record<DriveLinkKind, string> = {

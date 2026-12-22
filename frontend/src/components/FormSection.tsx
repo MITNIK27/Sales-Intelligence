@@ -15,6 +15,7 @@ export function FormSection({
   collapsible = false,
   defaultOpen = true,
   closedSummary,
+  onToggle,
   children,
 }: {
   icon: LucideIcon;
@@ -24,6 +25,8 @@ export function FormSection({
   collapsible?: boolean;
   defaultOpen?: boolean;
   closedSummary?: string;
+  // Told when a collapsible panel is opened or closed (for example, to stop work inside it).
+  onToggle?: (open: boolean) => void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -69,7 +72,11 @@ export function FormSection({
   return (
     <details
       open={open}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
+      onToggle={(e) => {
+        const next = e.currentTarget.open;
+        setOpen(next);
+        onToggle?.(next);
+      }}
       className="group border border-border bg-card shadow-xs"
     >
       <summary

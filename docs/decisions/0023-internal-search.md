@@ -73,6 +73,16 @@ The owner decided the following (2026-12-22):
 9. **Measured (G5).** The eval task `knowledge_answer` has eight cases covering accuracy, grounding
    and injection. It runs through `build_library` and `write_answer`, the same functions the app
    uses. Its first report needs a real Gemini run, decided by the owner.
+10. **Speaking a question (Phase 14, 2026-12-22).** A microphone in the question and follow-up boxes
+    uses the browser's own speech-to-text (the Web Speech API). No model of ours is called and no
+    token is spent: the words fill the box as they are recognised (after anything already typed),
+    and nothing is searched until the person submits (Search in the listening bar, or the box's own
+    button); then they go through the same request as typed words, so the daily limit and the one
+    Gemini call are unchanged. A pause, Stop or the two-minute limit only ends listening. Chrome turns the speech into text
+    at Google and Edge at Microsoft; where the browser can do it on the computer itself, that is
+    asked for. Browsers without speech-to-text (Firefox) and plain-http pages show no microphone.
+    Gemini audio transcription and a local Whisper model were not chosen: the first spends tokens on
+    every question, the second loads the server's CPU.
 
 ## Consequences
 

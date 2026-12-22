@@ -622,7 +622,8 @@ read is held for 24 hours so it can be run again); what remains is the text the 
 - `document_audit`: one line per upload, new version, re-read, rename and delete, with the document's name at the time. Not tied to the document by a foreign key, so it survives a delete (the ingestion events above do not). `user_id` is filled once login exists.
 - Phase 11 (migration `e2b7d4a9c351`): `documents.source` (`upload` | `drive`, CHECK; old rows are
   uploads), and for a Drive document `source_url`, `source_modified_at` (when Drive says it last
-  changed) and `business_unit` (`storage` | `servicenow` | `salesforce` | `bfsi` | `aile`, CHECK).
+  changed) and `business_unit` (`storage` | `servicenow` | `salesforce` | `bfsi` | `aile` | `other`,
+  CHECK; `other` added by migration `d4f1b7e2a930` for material that fits none of the five units).
 - Phase 13 (migration `c3e9a5d7f182`, expand only): `documents.folder`, the folder a document came
   from as people read it ("Proposals / BFSI / 2026": a Drive folder link's title and the subfolders
   below it, or a folder chosen from a computer; null for a single file), so the library can group

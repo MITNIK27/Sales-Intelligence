@@ -1,5 +1,5 @@
-import { Check, Circle, Loader2, Search, Send } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { Check, Circle, Loader2, Mic, Search, Send } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { ApiError } from "@/api/client";
@@ -25,6 +25,11 @@ import {
   searchStep,
 } from "@/features/offerings/search/answerText";
 import { SearchHistory } from "@/features/offerings/search/SearchHistory";
+import {
+  tidySpeech,
+  worthSearching,
+} from "@/features/offerings/search/speechText";
+import { useSpeech } from "@/features/offerings/search/useSpeech";
 import { formatDateTime } from "@/lib/format";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { cn } from "@/lib/utils";
@@ -100,6 +105,77 @@ function AreaPill({
   );
 }
 
+const SPEECH_NOTE =
+  "Speech is turned into text by your browser; only the text is searched.";
+
+// The microphone inside a question box. Shown only where the browser can turn speech into text.
+function MicButton({
+  listening,
+  disabled,
+  label,
+  onClick,
+}: {
+  listening: boolean;
+  disabled: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={listening}
+      aria-label={listening ? "Stop listening" : label}
+      title={listening ? "Stop listening" : `${label}. ${SPEECH_NOTE}`}
+      className={cn(
+        "absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center border text-muted-foreground hover:text-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary",
+        listening
+          ? "border-primary bg-primary text-primary-foreground hover:text-primary-foreground"
+          : "border-transparent hover:border-border",
+      )}
+    >
+      <Mic className="size-4" aria-hidden="true" />
+    </button>
+  );
+}
+
+// While listening: what is happening, and the two ways to end it.
+function Listening({
+  onSearch,
+  onStop,
+}: {
+  onSearch: () => void;
+  onStop: () => void;
+}) {
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 border border-border bg-secondary/40 px-3 py-2 text-sm"
+      aria-live="polite"
+    >
+      <span
+        className="size-2 shrink-0 animate-pulse bg-primary motion-reduce:animate-none"
+        aria-hidden="true"
+      />
+      <span className="flex-1">
+        Listening. Speak your question, then press Search when it is right.
+        Pauses are fine.
+      </span>
+      <Button type="button" size="xs" onClick={onSearch}>
+        Search
+      </Button>
+      <Button type="button" size="xs" variant="ghost" onClick={onStop}>
+        Stop
+      </Button>
+    </div>
+  );
+}
+
+// Spoken words added after what was already typed.
+function joinSpoken(before: string, spoken: string): string {
+  return [before, spoken.trim()].filter(Boolean).join(" ");
+}
+
 function message(err: unknown): string {
   return err instanceof Error ? err.message : "That did not work. Try again.";
 }
@@ -125,6 +201,29 @@ export function InternalSearch() {
   const [historyVersion, setHistoryVersion] = useState(0);
   // Opened from the list of earlier searches: shown with its date and an "Ask again".
   const [reopened, setReopened] = useState(false);
+  // Which box the microphone is filling: the question, or the follow-up.
+  const voiceTarget = useRef<"question" | "follow">("question");
+  // What was already in the box when the microphone was pressed: spoken words are added after it.
+  const voiceBase = useRef("");
+  // Spoken words fill the box as they are recognised. A pause never searches: the words stay in
+  // the box until the person submits (Search in the listening bar, or the box's own button), then
+  // they go through the same request as typed ones. No model is called for the speech itself.
+  const speech = useSpeech({
+    onText: (text) => {
+      const joined = joinSpoken(voiceBase.current, text);
+      if (voiceTarget.current === "question") setQuestion(joined);
+      else setFollowUp(joined);
+    },
+    onFinished: (text, search) => {
+      const joined = joinSpoken(voiceBase.current, tidySpeech(text));
+      const follow = voiceTarget.current === "follow";
+      if (follow) setFollowUp(joined);
+      else setQuestion(joined);
+      if (!search || !worthSearching(joined)) return;
+      if (follow) void askNext(joined);
+      else void ask(undefined, joined);
+    },
+  });
 
   // Bring back the conversation that was open, if it is still there.
   useEffect(() => {
@@ -181,6 +280,11 @@ export function InternalSearch() {
 
   async function ask(event?: FormEvent, text = question) {
     event?.preventDefault();
+    if (speech.listening) {
+      // Submitted while still listening: stop, and search the words as they end up.
+      speech.finish(true);
+      return;
+    }
     const q = text.trim();
     if (!q || asking) return;
     if (await run(q, () => askSearch(q, units))) setQuestion("");
@@ -215,6 +319,17 @@ export function InternalSearch() {
     setFollowUp("");
   }
 
+  function listen(target: "question" | "follow") {
+    if (speech.listening) {
+      speech.finish(false);
+      return;
+    }
+    voiceTarget.current = target;
+    voiceBase.current = (target === "question" ? question : followUp).trim();
+    setError(null);
+    speech.start();
+  }
+
   function toggleUnit(unit: BusinessUnit) {
     setUnits((current) =>
       current.includes(unit)
@@ -238,6 +353,9 @@ export function InternalSearch() {
         title="Ask what we can offer"
         description="Answers come only from our documents and offerings, and every claim links to its source."
         collapsible
+        onToggle={(open) => {
+          if (!open) speech.abort();
+        }}
         closedSummary={
           thread
             ? `Open search: ${thread.title}`
@@ -258,10 +376,27 @@ export function InternalSearch() {
                 id="offerings-question"
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
-                placeholder="A market, a technology or a kind of customer, for example: Salesforce in Indian insurance companies"
+                placeholder={
+                  speech.supported
+                    ? "Type or speak a market, a technology or a kind of customer, for example: Salesforce in Indian insurance companies"
+                    : "A market, a technology or a kind of customer, for example: Salesforce in Indian insurance companies"
+                }
                 maxLength={500}
-                className="h-11 pl-9"
+                className={cn("h-11 pl-9", speech.supported && "pr-11")}
               />
+              {speech.supported && (
+                <MicButton
+                  listening={
+                    speech.listening && voiceTarget.current === "question"
+                  }
+                  disabled={
+                    !!asking ||
+                    (speech.listening && voiceTarget.current !== "question")
+                  }
+                  label="Speak your question"
+                  onClick={() => listen("question")}
+                />
+              )}
             </div>
             <Button
               type="submit"
@@ -271,6 +406,17 @@ export function InternalSearch() {
               {asking && !thread ? "Searching…" : "Search"}
             </Button>
           </div>
+          {speech.listening && voiceTarget.current === "question" && (
+            <Listening
+              onSearch={() => speech.finish(true)}
+              onStop={() => speech.finish(false)}
+            />
+          )}
+          {speech.error && voiceTarget.current === "question" && (
+            <p className="text-sm text-destructive" role="alert">
+              {speech.error}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-1.5 text-sm">
             <span className="mr-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Areas
@@ -386,17 +532,37 @@ export function InternalSearch() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void askNext(followUp);
+                if (speech.listening) speech.finish(true);
+                else void askNext(followUp);
               }}
               className="flex gap-2"
             >
-              <Input
-                value={followUp}
-                onChange={(e) => setFollowUp(e.target.value)}
-                placeholder="Ask a follow-up"
-                aria-label="Ask a follow-up"
-                maxLength={500}
-              />
+              <div className="relative flex-1">
+                <Input
+                  value={followUp}
+                  onChange={(e) => setFollowUp(e.target.value)}
+                  placeholder={
+                    speech.supported
+                      ? "Type or speak a follow-up"
+                      : "Ask a follow-up"
+                  }
+                  aria-label="Ask a follow-up"
+                  maxLength={500}
+                  className={cn(speech.supported && "pr-11")}
+                />
+                {speech.supported && (
+                  <MicButton
+                    listening={
+                      speech.listening && voiceTarget.current === "follow"
+                    }
+                    disabled={
+                      speech.listening && voiceTarget.current !== "follow"
+                    }
+                    label="Speak a follow-up"
+                    onClick={() => listen("follow")}
+                  />
+                )}
+              </div>
               <Button
                 type="submit"
                 variant="outline"
@@ -406,6 +572,17 @@ export function InternalSearch() {
                 Ask
               </Button>
             </form>
+            {speech.listening && voiceTarget.current === "follow" && (
+              <Listening
+                onSearch={() => speech.finish(true)}
+                onStop={() => speech.finish(false)}
+              />
+            )}
+            {speech.error && voiceTarget.current === "follow" && (
+              <p className="text-sm text-destructive" role="alert">
+                {speech.error}
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
               {thread.questions_left} questions left today.
             </p>

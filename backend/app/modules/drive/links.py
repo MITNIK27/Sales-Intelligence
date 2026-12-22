@@ -16,14 +16,16 @@ KIND_FOLDER = "folder"
 KIND_UNSUPPORTED = "unsupported"
 LINK_KINDS = (KIND_DOC, KIND_SLIDES, KIND_SHEET, KIND_FILE, KIND_FOLDER, KIND_UNSUPPORTED)
 
-# The five business units a source can be labelled with (a tag for now, not tied to offerings).
-BUSINESS_UNITS = ("storage", "servicenow", "salesforce", "bfsi", "aile")
+# The business units a source can be labelled with (a tag for now, not tied to offerings): the five
+# units, and "other" for material that belongs to none of them (owner, 2026-12-22).
+BUSINESS_UNITS = ("storage", "servicenow", "salesforce", "bfsi", "aile", "other")
 BUSINESS_UNIT_LABEL = {
     "storage": "Storage",
     "servicenow": "ServiceNow",
     "salesforce": "Salesforce",
     "bfsi": "BFSI",
     "aile": "AI Led Engineering",
+    "other": "Other",
 }
 
 MAX_URL_LENGTH = 1000
